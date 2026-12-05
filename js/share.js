@@ -55,6 +55,10 @@ export function decodeTangle(str) {
 }
 
 export function baseUrl() {
+  // 公開先（canonical）があればそこへ。手元で動かしているときだけ今の URL を使う
+  const canon = document.querySelector('link[rel="canonical"]')?.href;
+  const local = /^(localhost|127\.|\[::1\]|$)/.test(location.hostname);
+  if (canon && !local) return canon;
   const u = new URL(location.href);
   u.hash = '';
   u.search = '';

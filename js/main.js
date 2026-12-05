@@ -188,7 +188,7 @@ bag.onAnalysis = (a, prev) => {
 async function startGame(skipIntro = false) {
   const id = ++runId;
   await sound.unlock();
-  show('title', false); show('result', false); show('viewer', false); show('howto', false);
+  show('title', false); show('result', false); show('viewer', false); show('howto', false); show('cardView', false);
   history.replaceState(null, '', location.pathname + location.search);
   if (!skipIntro) {
     state = 'intro';
@@ -369,10 +369,19 @@ $('shareCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(text); $('shareNote').textContent = 'コピーしました。SNS に貼りつけてね。'; }
   catch { $('shareNote').textContent = 'コピーできませんでした。'; }
 });
+let cardBlob = null;
 $('shareImg').addEventListener('click', async () => {
   const card = drawCard(result.snapshot, result, world.char.faceCanvas);
-  const blob = await new Promise((res) => card.toBlob(res, 'image/png'));
-  const file = new File([blob], 'earphone-karamaru.png', { type: 'image/png' });
+  cardBlob = await new Promise((res) => card.toBlob(res, 'image/png'));
+  const img = $('cardImg');
+  if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+  img.src = URL.createObjectURL(cardBlob);
+  $('cardNote').textContent = '';
+  show('cardView');
+});
+$('cardSave').addEventListener('click', async () => {
+  if (!cardBlob) return;
+  const file = new File([cardBlob], 'earphone-karamaru.png', { type: 'image/png' });
   try {
     if (navigator.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file], text: `${shareText(result)}\n${shareUrl(result.code)}` });
@@ -381,17 +390,17 @@ $('shareImg').addEventListener('click', async () => {
   } catch (e) { if (e?.name === 'AbortError') return; }
   try {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = $('cardImg').src;
     a.download = 'earphone-karamaru.png';
     document.body.append(a);
     a.click();
     a.remove();
-    $('shareNote').textContent = '画像を保存しました。';
-  } catch { $('shareNote').textContent = 'この環境では画像を保存できませんでした。'; }
+    $('cardNote').textContent = '保存できなかったときは、画像を長押し（右クリック）してね。';
+  } catch { $('cardNote').textContent = 'この環境では保存できません。画像を長押し（右クリック）して保存してね。'; }
 });
 $('again').addEventListener('click', async () => {
   sound.sfx('sfx_ok', { gain: 0.5 });
-  show('result', false);
+  show('result', false); show('cardView', false);
   sound.stopBgm(0.4);
   const id = ++runId;
   await fade(true);

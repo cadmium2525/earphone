@@ -8,6 +8,8 @@
 <meta property="og:title" content="イヤホン、からまる。">
 <meta property="og:description" content="カバンの中のイヤホンを20秒でからませろ。解くのにかかる時間をSNSで競おう。">
 <meta name="theme-color" content="#ffb37a">
+<!-- 共有リンクの行き先（GitHub Pages で公開する URL） -->
+<link rel="canonical" href="https://cadmium2525.github.io/earphone/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
@@ -104,7 +106,7 @@
     <div class="share">
       <a id="shareX" class="btn x" href="#" target="_blank" rel="noopener">Xでシェア</a>
       <button id="shareCopy" class="btn">文とリンクをコピー</button>
-      <button id="shareImg" class="btn">画像を保存</button>
+      <button id="shareImg" class="btn">画像で共有</button>
     </div>
     <p class="note" id="shareNote"></p>
     <div class="actions">
@@ -127,6 +129,19 @@
     </div>
   </div>
 </section>
+
+<!-- 結果カードの画像 -->
+<div id="cardView" class="modal" role="dialog" aria-modal="true" aria-label="結果の画像">
+  <div class="card wide">
+    <img id="cardImg" class="cardimg" alt="結果カード">
+    <p class="tip small">うまく保存できないときは、画像を長押し（パソコンは右クリック）して保存してね。</p>
+    <div class="actions">
+      <button id="cardSave" class="btn primary">保存・共有する</button>
+      <button class="btn ghost close">閉じる</button>
+    </div>
+    <p class="note" id="cardNote"></p>
+  </div>
+</div>
 
 <button id="mute" class="mute" aria-label="音を消す"><svg viewBox="0 0 24 24"><path d="M4 9 H8 L13 5 V19 L8 15 H4 Z" fill="currentColor"/><path class="wave" d="M16 9 Q19 12 16 15 M18.5 6.5 Q23 12 18.5 17.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="x" d="M16 9 L22 15 M22 9 L16 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
 
