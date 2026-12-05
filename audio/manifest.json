@@ -1,0 +1,132 @@
+{
+ "bgm_listen": {
+  "file": "bgm_listen.mp3",
+  "loop": {
+   "start": 22.857142857142858,
+   "end": 45.714285714285715
+  },
+  "bpm": 84
+ },
+ "bgm_tangle": {
+  "file": "bgm_tangle.mp3",
+  "loop": null,
+  "bpm": 140
+ },
+ "bgm_calm": {
+  "file": "bgm_calm.mp3",
+  "loop": {
+   "start": 19.2,
+   "end": 38.4
+  },
+  "bpm": 100
+ },
+ "bgm_irritated": {
+  "file": "bgm_irritated.mp3",
+  "loop": {
+   "start": 8.571428571428571,
+   "end": 17.142857142857142
+  },
+  "bpm": 112
+ },
+ "bgm_rage": {
+  "file": "bgm_rage.mp3",
+  "loop": {
+   "start": 7.5,
+   "end": 15
+  },
+  "bpm": 128
+ },
+ "sfx_grab": {
+  "file": "sfx_grab.mp3"
+ },
+ "sfx_release": {
+  "file": "sfx_release.mp3"
+ },
+ "sfx_drag": {
+  "file": "sfx_drag.mp3"
+ },
+ "sfx_stir": {
+  "file": "sfx_stir.mp3"
+ },
+ "sfx_shake": {
+  "file": "sfx_shake.mp3"
+ },
+ "sfx_knot": {
+  "file": "sfx_knot.mp3"
+ },
+ "sfx_unknot": {
+  "file": "sfx_unknot.mp3"
+ },
+ "sfx_count": {
+  "file": "sfx_count.mp3"
+ },
+ "sfx_start": {
+  "file": "sfx_start.mp3"
+ },
+ "sfx_tick": {
+  "file": "sfx_tick.mp3"
+ },
+ "sfx_timeup": {
+  "file": "sfx_timeup.mp3"
+ },
+ "sfx_toss": {
+  "file": "sfx_toss.mp3"
+ },
+ "sfx_drop": {
+  "file": "sfx_drop.mp3"
+ },
+ "sfx_pull": {
+  "file": "sfx_pull.mp3"
+ },
+ "sfx_huh": {
+  "file": "sfx_huh.mp3"
+ },
+ "sfx_meh": {
+  "file": "sfx_meh.mp3"
+ },
+ "sfx_angry": {
+  "file": "sfx_angry.mp3"
+ },
+ "sfx_furious": {
+  "file": "sfx_furious.mp3"
+ },
+ "sfx_rage": {
+  "file": "sfx_rage.mp3"
+ },
+ "sfx_heartbeat": {
+  "file": "sfx_heartbeat.mp3"
+ },
+ "sfx_stomp": {
+  "file": "sfx_stomp.mp3"
+ },
+ "sfx_steam": {
+  "file": "sfx_steam.mp3"
+ },
+ "sfx_throw": {
+  "file": "sfx_throw.mp3"
+ },
+ "sfx_crash": {
+  "file": "sfx_crash.mp3"
+ },
+ "sfx_done": {
+  "file": "sfx_done.mp3"
+ },
+ "sfx_giveup": {
+  "file": "sfx_giveup.mp3"
+ },
+ "sfx_buy": {
+  "file": "sfx_buy.mp3"
+ },
+ "sfx_rank": {
+  "file": "sfx_rank.mp3"
+ },
+ "sfx_click": {
+  "file": "sfx_click.mp3"
+ },
+ "sfx_ok": {
+  "file": "sfx_ok.mp3"
+ },
+ "sfx_sparkle": {
+  "file": "sfx_sparkle.mp3"
+ }
+}

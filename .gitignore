@@ -1,0 +1,4 @@
+node_modules/
+audio/*.wav
+audio/*.render.json
+.DS_Store
