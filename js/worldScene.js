@@ -7,6 +7,9 @@ import { Character } from './character.js';
 import { CableMesh } from './cableMesh.js';
 import { stageAt, GIVEUP } from './knot.js';
 
+// 段階ごとのイライラの強さ（限界突破は「限界」と同じ動きで、もっと近く・もっと赤く）
+const LEVEL = { calm: 0, huh: 1, meh: 2, angry: 3, furious: 4, rage: 5, beyond: 5 };
+
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const ease = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -463,9 +466,11 @@ export class World {
     if (T >= 15) { c.emote('q', { size: 0.5 }); snd?.sfx('sfx_huh', { gain: 0.7 }); }
     await this.wait(0.5);
 
-    // 解いていく
-    const realDur = 4.5 + 13.5 * (1 - Math.exp(-Math.min(T, GIVEUP) / 110));
-    const clockEnd = giveUp ? GIVEUP : T;
+    // 解いていく。時計は記録の時間まで進む（5 分をこえた記録は、そのぶん少し長く粘る）
+    const realDur = 4.5 + 13.5 * (1 - Math.exp(-T / 110)) + Math.min(5, Math.max(0, T - GIVEUP) / 60);
+    const clockEnd = T;
+    // 5 分をすこし越えただけなら、限界突破は出さずにそのまま投げ出す
+    const stageClock = (clock) => (T - GIVEUP < 15 ? Math.min(clock, GIVEUP - 0.01) : clock);
     let r = 0, stage = null, emoteT = 0, pullT = 0, stompT = 0, steamT = 0;
     let lastSecond = -1;
     await new Promise((resolve) => {
@@ -473,7 +478,7 @@ export class World {
         r += dt;
         const tau = Math.min(1, r / realDur);
         const clock = clockEnd * tau;
-        const st = stageAt(clock);
+        const st = stageAt(stageClock(clock));
         if (st !== stage) { stage = st; this.enterStage(st, T); }
         onClock?.(clock, st, tau);
         if (Math.floor(clock) !== lastSecond) lastSecond = Math.floor(clock);
@@ -481,8 +486,8 @@ export class World {
         const p = giveUp ? 0.32 * Math.pow(tau, 0.8) : Math.pow(tau, 1.6) * 0.92;
         this.held.p = Math.max(this.held.p, p + Math.sin(r * 3) * 0.008);
         // 手をせわしなく動かす
-        const lvl = ['calm', 'huh', 'meh', 'angry', 'furious', 'rage'].indexOf(st.id);
-        const sp = 3 + lvl * 2.2, amp = 0.05 + lvl * 0.02;
+        const lvl = LEVEL[st.id];
+        const sp = 3 + lvl * 2.2 + (st.id === 'beyond' ? 3 : 0), amp = 0.05 + lvl * 0.02;
         const a = r * sp;
         c.setHands([0.33 + Math.sin(a) * amp, 0.48 + Math.cos(a * 1.3) * amp, 0.62 + Math.sin(a * 0.7) * amp],
           [-0.33 + Math.sin(a + 2) * amp, 0.48 + Math.cos(a * 1.1 + 1) * amp, 0.62 + Math.cos(a * 0.9) * amp]);
@@ -514,8 +519,9 @@ export class World {
 
   enterStage(st, T) {
     const c = this.char, snd = this.sound;
-    const lvl = ['calm', 'huh', 'meh', 'angry', 'furious', 'rage'].indexOf(st.id);
-    c.setFace(st.id === 'calm' ? 'calm' : st.id);
+    const lvl = LEVEL[st.id];
+    const beyond = st.id === 'beyond';
+    c.setFace(beyond ? 'rage' : st.id);
     c.tap = lvl === 3 ? 1 : lvl >= 2 ? 0.5 : 0;
     c.stomp = lvl >= 5 ? 1 : lvl >= 4 ? 0.45 : 0;
     c.shake = lvl >= 5 ? 1 : lvl >= 4 ? 0.5 : lvl >= 3 ? 0.15 : 0;
@@ -531,10 +537,11 @@ export class World {
     if (sfx) snd?.sfx(sfx, { gain: 0.7 });
     if (lvl === 0) snd?.playBgm('bgm_calm', { gain: 0.55, fade: 0.5 });
     if (lvl === 3) snd?.playBgm('bgm_irritated', { gain: 0.6, fade: 0.6 });
-    if (lvl === 5) snd?.playBgm('bgm_rage', { gain: 0.6, fade: 0.4 });
-    if (lvl === 4) snd?.sfx('sfx_heartbeat', { gain: 0.6 });
+    if (st.id === 'rage') snd?.playBgm('bgm_rage', { gain: 0.6, fade: 0.4 });
+    if (lvl === 4 || beyond) snd?.sfx('sfx_heartbeat', { gain: beyond ? 0.8 : 0.6 });
+    if (beyond) { this.camShake = 0.07; this.scene.fog.color.set('#8a1028'); c.emote('fire', { offset: [0, 0.9, -0.2], size: 1.3, rise: 1, life: 1.2 }); }
     // 近づく
-    const near = [5.6, 5.4, 5.2, 5.0, 4.8, 4.6][lvl];
+    const near = beyond ? 4.35 : [5.6, 5.4, 5.2, 5.0, 4.8, 4.6][lvl];
     this.setCam(V(0.5 + lvl * 0.03, 2.45, near), V(0.4, 2.3, 0), 1.2);
   }
 

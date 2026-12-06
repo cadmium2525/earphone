@@ -122,6 +122,9 @@ button { font: inherit; color: inherit; }
 .clock .meter .bar { height: 14px; border-radius: 9px; background: rgba(58,29,29,.15); overflow: hidden; }
 .clock .meter .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7ed36b, #f4b63f 40%, #ff4d5e 80%, #a0105a); background-size: 560px 100%; }
 .clock .meter em { grid-column: 1 / -1; font-style: normal; font-size: 18px; }
+.clock.over .face b, .clock.over em { color: var(--red); }
+.clock.over .face { animation: jiggle .5s infinite; }
+@media (prefers-reduced-motion: reduce) { .clock.over .face { animation: none; } }
 .speech { position: fixed; z-index: 12; left: 0; top: 0; transform: translate(-50%, -100%); background: #fff; border: 3px solid var(--ink); border-radius: 18px; padding: 8px 14px; font-weight: 800; font-size: clamp(16px, 3.8vw, 22px); box-shadow: 0 4px 0 var(--ink); white-space: nowrap; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .speech::after { content: ""; position: absolute; left: 50%; bottom: -14px; width: 18px; height: 18px; background: #fff; border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); transform: translateX(-50%) rotate(45deg); }
 .speech.show { opacity: 1; }

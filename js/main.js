@@ -7,7 +7,7 @@ import { Sound } from './audio.js';
 import { World } from './worldScene.js';
 import { BagScene } from './bagScene.js';
 import { analyzeCable, untangleSeconds, rankOf, techniques, knotName, GIVEUP, STAGES } from './knot.js';
-import { encodeTangle, decodeTangle, shareUrl, shareText, xIntentUrl, drawCard, formatTime, resultTime, resultLabel } from './share.js';
+import { encodeTangle, decodeTangle, shareUrl, shareText, xIntentUrl, drawCard, formatTime, resultLabel } from './share.js';
 
 const TANGLE_SEC = 20;
 const $ = (id) => document.getElementById(id);
@@ -127,7 +127,7 @@ const BEST_KEY = 'earphone-best';
 function loadBest() { try { return JSON.parse(localStorage.getItem(BEST_KEY)) || null; } catch { return null; } }
 function saveBest(r) { try { localStorage.setItem(BEST_KEY, JSON.stringify({ seconds: r.seconds, rank: r.rank.rank })); } catch {} }
 function bestText(b) {
-  return b.seconds >= GIVEUP ? 'ギブアップさせた' : formatTime(b.seconds);
+  return b.seconds >= GIVEUP ? `${formatTime(b.seconds)}でギブアップ` : formatTime(b.seconds);
 }
 function showBest() {
   const b = loadBest();
@@ -295,10 +295,9 @@ async function endTangle(id) {
   playUntangle(id, bag.cable);
 }
 
-/** 記録。5 分（GIVEUP）でキャラがあきらめるので、記録もそこで頭打ち */
+/** 記録。5 分（GIVEUP）以上なら、キャラはその時間まで粘ってからあきらめる */
 function resultOf(seconds) {
-  const s = Math.min(seconds, GIVEUP);
-  return { seconds: s, rank: rankOf(s), giveUp: s >= GIVEUP };
+  return { seconds, rank: rankOf(seconds), giveUp: seconds >= GIVEUP };
 }
 function makeResult(a, stats) {
   return { analysis: a, ...resultOf(untangleSeconds(a)), techs: techniques(a, stats), stats };
@@ -328,11 +327,13 @@ async function playUntangle(id, cable) {
     $('clockNum').textContent = `${Math.floor(clock / 60)}:${String(Math.floor(clock % 60)).padStart(2, '0')}`;
     $('angerBar').style.width = `${Math.min(100, (clock / GIVEUP) * 100)}%`;
     $('stageName').textContent = st.label;
+    $('clock').classList.toggle('over', st.id === 'beyond');
   }, (giveUp) => { $('stageName').textContent = giveUp ? 'あきらめた' : '解けた！'; });
   if (id !== runId) return;
   world.timeScale = 1;
   show('skip', false);
   show('clock', false);
+  $('clock').classList.remove('over');
   showResult();
 }
 
@@ -343,13 +344,10 @@ function showResult() {
   const isBest = !r.shared && (!best || r.seconds > best.seconds);
   if (isBest) saveBest(r);
   $('resLabel').textContent = resultLabel(r);
-  $('resTime').textContent = resultTime(r);
+  $('resTime').textContent = formatTime(r.seconds);
   $('resRank').textContent = r.rank.rank;
   $('resTitle').textContent = r.rank.title;
-  $('resBest').textContent = r.shared ? (r.giveUp ? 'とどいた記録です。あなたもギブアップさせられる？' : 'とどいた記録です。この時間をこえられる？')
-    : isBest ? '★ 自己ベスト更新！'
-    : r.giveUp ? '★ またワイヤレス化させた！'
-    : `自己ベスト：${bestText(best)}`;
+  $('resBest').textContent = r.shared ? 'とどいた記録です。この時間をこえられる？' : isBest ? '★ 自己ベスト更新！' : `自己ベスト：${bestText(best)}`;
   $('again').textContent = r.shared ? 'この記録に挑戦' : 'もう一回からませる';
   $('resKnots').textContent = r.techs.knotNames.length ? r.techs.knotNames.join('・') : 'なし';
   $('resCross').textContent = r.analysis.crossings;
@@ -467,7 +465,7 @@ function openShared(code) {
   active = bag;
   const a = analyzeCable(bag.cable);
   const r = { analysis: a, ...resultOf(d.seconds), techs: techniques(a, { shakes: 0, drags: 0, stirs: 0 }), stats: {} };
-  $('vTime').textContent = resultTime(r);
+  $('vTime').textContent = formatTime(r.seconds);
   $('vRank').textContent = r.rank.rank;
   $('vTitle').textContent = r.rank.title;
   $('vKnots').textContent = r.techs.knotNames.length ? r.techs.knotNames.join('・') : 'なし';

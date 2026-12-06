@@ -197,8 +197,10 @@ export const STAGES = [
   { t: 80, id: 'angry', label: 'イライラ', line: 'もう！なんでこうなるの！' },
   { t: 150, id: 'furious', label: 'ブチギレ', line: 'ぐぬぬぬぬ……！！' },
   { t: 240, id: 'rage', label: '限界', line: 'ああああああああ！！！' },
+  { t: 300, id: 'beyond', label: '限界突破', line: 'まだ……まだ解ける……！！' },
 ];
-export const GIVEUP = 300;  // これを超えたら投げ出して、ワイヤレスイヤホンを買う
+/** 記録がこれ以上なら、記録の時間まで粘ったあげく投げ出して、ワイヤレスイヤホンを買う */
+export const GIVEUP = 300;
 
 export function stageAt(sec) {
   let s = STAGES[0];

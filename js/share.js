@@ -65,14 +65,9 @@ export function baseUrl() {
   return u.toString();
 }
 
-/** 結果の大きな文字：あきらめたら時間ではなく「ギブアップ」 */
-export function resultTime(r) {
-  return r.giveUp ? 'ギブアップ' : formatTime(r.seconds);
-}
-
-/** 結果の見出し */
+/** 結果の見出し。あきらめたときは、あきらめるまで粘った時間が記録 */
 export function resultLabel(r) {
-  return r.giveUp ? '5分で、解くのをあきらめた' : '解くのにかかった時間';
+  return r.giveUp ? '解くのをあきらめるまで' : '解くのにかかった時間';
 }
 
 export function shareUrl(code) {
@@ -84,7 +79,7 @@ export function shareText(result) {
   const knots = techs.knotNames.length ? techs.knotNames.join('・') : 'なし';
   const lines = [
     result.giveUp
-      ? 'イヤホンをからませすぎて、5分で解くのをあきらめさせた！ワイヤレスを買わせた😇'
+      ? `イヤホンをからませすぎて、【${formatTime(result.seconds)}】粘ったあげく解くのをあきらめさせた！ワイヤレスを買わせた😇`
       : `カバンの中でイヤホンをからませたら、解くのに【${formatTime(result.seconds)}】かかった！`,
     `称号：${rank.rank}「${rank.title}」`,
     `結び目：${knots}／交差${analysis.crossings}`,
@@ -128,7 +123,7 @@ export function drawCard(snapshot, result, faceCanvas) {
   g.font = `700 26px ${font}`;
   g.fillText(resultLabel(result), 700, 170);
   g.font = `800 92px ${font}`;
-  g.fillText(resultTime(result), 696, 262, 470);
+  g.fillText(formatTime(result.seconds), 696, 262, 470);
   g.font = `800 40px ${font}`;
   g.fillStyle = '#fff';
   g.beginPath(); g.roundRect(700, 300, 92, 64, 14); g.fillStyle = '#3a1d1d'; g.fill();
