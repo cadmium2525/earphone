@@ -7,7 +7,7 @@ import { Sound } from './audio.js';
 import { World } from './worldScene.js';
 import { BagScene } from './bagScene.js';
 import { analyzeCable, untangleSeconds, rankOf, techniques, knotName, GIVEUP, STAGES } from './knot.js';
-import { encodeTangle, decodeTangle, shareUrl, shareText, xIntentUrl, drawCard, formatTime } from './share.js';
+import { encodeTangle, decodeTangle, shareUrl, shareText, xIntentUrl, drawCard, formatTime, resultTime, resultLabel } from './share.js';
 
 const TANGLE_SEC = 20;
 const $ = (id) => document.getElementById(id);
@@ -126,9 +126,12 @@ $('shakeBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (s
 const BEST_KEY = 'earphone-best';
 function loadBest() { try { return JSON.parse(localStorage.getItem(BEST_KEY)) || null; } catch { return null; } }
 function saveBest(r) { try { localStorage.setItem(BEST_KEY, JSON.stringify({ seconds: r.seconds, rank: r.rank.rank })); } catch {} }
+function bestText(b) {
+  return b.seconds >= GIVEUP ? 'ギブアップさせた' : formatTime(b.seconds);
+}
 function showBest() {
   const b = loadBest();
-  $('best').textContent = b ? `じぶんの最長記録：${formatTime(b.seconds)}（${b.rank}）` : '';
+  $('best').textContent = b ? `じぶんの最長記録：${bestText(b)}（${b.rank}）` : '';
 }
 
 // 音を消す
@@ -153,18 +156,21 @@ window.addEventListener('keydown', (e) => {
 });
 
 // 判定が変わったとき
-function showEstimate(a) {
-  const sec = untangleSeconds(a), r = rankOf(sec);
-  $('stTime').textContent = formatTime(sec);
-  const re = $('stRank');
-  if (re.textContent !== r.rank) {
-    re.textContent = r.rank;
-    re.classList.add('up');
-    setTimeout(() => re.classList.remove('up'), 250);
+// からまり度のゲージ。結果（時間・称号）は解く場面までのお楽しみなので、数字は出さない
+let messShown = 0;
+function showMess(a) {
+  const v = 1 - Math.exp(-Math.max(0, untangleSeconds(a) - 5) / 110);
+  const bar = $('messBar');
+  bar.style.width = `${(v * 100).toFixed(1)}%`;
+  if (v > messShown + 0.04) {
+    bar.parentElement.classList.remove('up');
+    void bar.offsetWidth;
+    bar.parentElement.classList.add('up');
   }
+  messShown = v;
 }
 bag.onAnalysis = (a, prev) => {
-  showEstimate(a);
+  showMess(a);
   const ke = $('stKnot');
   ke.textContent = a.knots;
   if (state !== 'tangle') return;
@@ -222,7 +228,7 @@ function enterBag(id) {
   active = bag;
   $('speech').classList.remove('show');
   $('caption').classList.remove('show');
-  showEstimate(bag.analysis); $('stKnot').textContent = '0';
+  messShown = 0; showMess(bag.analysis); $('stKnot').textContent = '0';
   $('timeNum').textContent = TANGLE_SEC.toFixed(1);
   $('timeBar').style.transform = 'scaleX(1)';
   $('hud').classList.remove('show');
@@ -289,9 +295,13 @@ async function endTangle(id) {
   playUntangle(id, bag.cable);
 }
 
+/** 記録。5 分（GIVEUP）でキャラがあきらめるので、記録もそこで頭打ち */
+function resultOf(seconds) {
+  const s = Math.min(seconds, GIVEUP);
+  return { seconds: s, rank: rankOf(s), giveUp: s >= GIVEUP };
+}
 function makeResult(a, stats) {
-  const seconds = untangleSeconds(a);
-  return { analysis: a, seconds, rank: rankOf(seconds), techs: techniques(a, stats), stats, giveUp: seconds >= GIVEUP };
+  return { analysis: a, ...resultOf(untangleSeconds(a)), techs: techniques(a, stats), stats };
 }
 
 function snapshotBag() {
@@ -332,11 +342,14 @@ function showResult() {
   const best = loadBest();
   const isBest = !r.shared && (!best || r.seconds > best.seconds);
   if (isBest) saveBest(r);
-  $('resLabel').textContent = r.giveUp ? 'あきらめるまで（解くのにかかる推定時間）' : '解くのにかかった時間';
-  $('resTime').textContent = formatTime(r.seconds);
+  $('resLabel').textContent = resultLabel(r);
+  $('resTime').textContent = resultTime(r);
   $('resRank').textContent = r.rank.rank;
   $('resTitle').textContent = r.rank.title;
-  $('resBest').textContent = r.shared ? 'とどいた記録です。この時間をこえられる？' : isBest ? '★ 自己ベスト更新！' : `自己ベスト：${formatTime(best.seconds)}`;
+  $('resBest').textContent = r.shared ? (r.giveUp ? 'とどいた記録です。あなたもギブアップさせられる？' : 'とどいた記録です。この時間をこえられる？')
+    : isBest ? '★ 自己ベスト更新！'
+    : r.giveUp ? '★ またワイヤレス化させた！'
+    : `自己ベスト：${bestText(best)}`;
   $('again').textContent = r.shared ? 'この記録に挑戦' : 'もう一回からませる';
   $('resKnots').textContent = r.techs.knotNames.length ? r.techs.knotNames.join('・') : 'なし';
   $('resCross').textContent = r.analysis.crossings;
@@ -366,13 +379,23 @@ $('shareCopy').addEventListener('click', async () => {
 });
 let cardBlob = null;
 $('shareImg').addEventListener('click', async () => {
-  const card = drawCard(result.snapshot, result, world.char.faceCanvas);
-  cardBlob = await new Promise((res) => card.toBlob(res, 'image/png'));
-  const img = $('cardImg');
-  if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
-  img.src = URL.createObjectURL(cardBlob);
-  $('cardNote').textContent = '';
-  show('cardView');
+  const btn = $('shareImg');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = '作成中…';
+  try {
+    const card = drawCard(result.snapshot, result, world.char.faceCanvas);
+    cardBlob = await new Promise((res) => card.toBlob(res, 'image/png'));
+    const img = $('cardImg');
+    if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(cardBlob);
+    await img.decode().catch(() => {});
+    $('cardNote').textContent = '';
+    if (state === 'result') show('cardView');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '画像で共有';
+  }
 });
 $('cardSave').addEventListener('click', async () => {
   if (!cardBlob) return;
@@ -443,8 +466,8 @@ function openShared(code) {
   bag.paused = true;
   active = bag;
   const a = analyzeCable(bag.cable);
-  const r = { analysis: a, seconds: d.seconds, rank: rankOf(d.seconds), techs: techniques(a, { shakes: 0, drags: 0, stirs: 0 }), stats: {}, giveUp: d.seconds >= GIVEUP };
-  $('vTime').textContent = formatTime(r.seconds);
+  const r = { analysis: a, ...resultOf(d.seconds), techs: techniques(a, { shakes: 0, drags: 0, stirs: 0 }), stats: {} };
+  $('vTime').textContent = resultTime(r);
   $('vRank').textContent = r.rank.rank;
   $('vTitle').textContent = r.rank.title;
   $('vKnots').textContent = r.techs.knotNames.length ? r.techs.knotNames.join('・') : 'なし';
@@ -501,7 +524,8 @@ window.__game = {
     show('title', false);
     const a = analyzeCable(bag.cable);
     result = makeResult(a, bag.stats);
-    Object.assign(result, { seconds: sec, rank: rankOf(sec), giveUp: sec >= GIVEUP, code: encodeTangle(bag.cable, result), snapshot: snapshotBag() });
+    Object.assign(result, resultOf(sec));
+    Object.assign(result, { code: encodeTangle(bag.cable, result), snapshot: snapshotBag() });
     playUntangle(id, bag.cable);
   },
 };

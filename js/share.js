@@ -65,6 +65,16 @@ export function baseUrl() {
   return u.toString();
 }
 
+/** 結果の大きな文字：あきらめたら時間ではなく「ギブアップ」 */
+export function resultTime(r) {
+  return r.giveUp ? 'ギブアップ' : formatTime(r.seconds);
+}
+
+/** 結果の見出し */
+export function resultLabel(r) {
+  return r.giveUp ? '5分で、解くのをあきらめた' : '解くのにかかった時間';
+}
+
 export function shareUrl(code) {
   return `${baseUrl()}#t=${code}`;
 }
@@ -74,7 +84,7 @@ export function shareText(result) {
   const knots = techs.knotNames.length ? techs.knotNames.join('・') : 'なし';
   const lines = [
     result.giveUp
-      ? `イヤホンがからまりすぎて、解くのをあきらめてワイヤレスを買わせた😇（推定 ${formatTime(result.seconds)}）`
+      ? 'イヤホンをからませすぎて、5分で解くのをあきらめさせた！ワイヤレスを買わせた😇'
       : `カバンの中でイヤホンをからませたら、解くのに【${formatTime(result.seconds)}】かかった！`,
     `称号：${rank.rank}「${rank.title}」`,
     `結び目：${knots}／交差${analysis.crossings}`,
@@ -116,9 +126,9 @@ export function drawCard(snapshot, result, faceCanvas) {
   g.font = `800 34px ${font}`;
   g.fillText('イヤホン、からまる。', 700, 100);
   g.font = `700 26px ${font}`;
-  g.fillText(result.giveUp ? 'あきらめるまで（推定）' : '解くのにかかった時間', 700, 170);
+  g.fillText(resultLabel(result), 700, 170);
   g.font = `800 92px ${font}`;
-  g.fillText(formatTime(result.seconds), 696, 262);
+  g.fillText(resultTime(result), 696, 262, 470);
   g.font = `800 40px ${font}`;
   g.fillStyle = '#fff';
   g.beginPath(); g.roundRect(700, 300, 92, 64, 14); g.fillStyle = '#3a1d1d'; g.fill();
