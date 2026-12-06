@@ -99,17 +99,16 @@ function bigText(text, word = false) {
 
 // 道具の説明（あそびかた・スタート前）
 const TOOL_HELP = [
-  ['over', 'つまむ', 'ケーブルをつまんで、ほかのケーブルの上を通して動かす'],
-  ['under', 'くぐらせ', 'つまんだところを、ほかのケーブルの下にくぐらせる'],
-  ['stir', 'かきまぜ', 'カバンの中をぐるぐるかき回す'],
-  ['shake', 'ふる', 'カバンごとふって、ばらばらに宙に浮かせる'],
+  ['grab', 'つまむ', 'ケーブルをつまんで、ぐちゃぐちゃに動かす。ほかのケーブルの上・下・上…と縫うように通る'],
+  ['stir', 'こする', '何もないところをこすると、カバンの中をかきまぜる'],
+  ['shake', 'ふる', 'カバンごとふる。連打すると、もみくちゃに'],
 ];
 function fillToolHelp(el) {
   el.innerHTML = '';
   for (const [tool, name, desc] of TOOL_HELP) {
-    const src = tool === 'shake' ? $('shakeBtn') : document.querySelector(`.tool[data-tool="${tool}"]`);
+    const svg = tool === 'shake' ? $('shakeBtn').querySelector('svg') : $('icons').content.querySelector(`[data-icon="${tool}"]`);
     const d = document.createElement('div');
-    d.append(src.querySelector('svg').cloneNode(true));
+    d.append(svg.cloneNode(true));
     const t = document.createElement('span');
     const b = document.createElement('b');
     b.textContent = name;
@@ -121,16 +120,6 @@ function fillToolHelp(el) {
 fillToolHelp($('toolsHelp'));
 fillToolHelp($('toolsHelp2'));
 
-function setTool(tool) {
-  bag.tool = tool;
-  for (const b of document.querySelectorAll('.toolbar .tool')) {
-    const on = b.dataset.tool === tool;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-  }
-  bag.hover = -1;
-}
-for (const b of document.querySelectorAll('.toolbar .tool')) b.addEventListener('click', () => { setTool(b.dataset.tool); sound.sfx('sfx_click', { gain: 0.4 }); });
 $('shakeBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === 'tangle') bag.shake(); });
 
 // 記録
@@ -160,15 +149,22 @@ canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
 window.addEventListener('keydown', (e) => {
   if (state !== 'tangle') return;
-  if (e.key === '1') setTool('over');
-  else if (e.key === '2') setTool('under');
-  else if (e.key === '3') setTool('stir');
-  else if (e.key === ' ') { e.preventDefault(); bag.shake(); }
+  if (e.key === ' ') { e.preventDefault(); if (!e.repeat) bag.shake(); }
 });
 
 // 判定が変わったとき
+function showEstimate(a) {
+  const sec = untangleSeconds(a), r = rankOf(sec);
+  $('stTime').textContent = formatTime(sec);
+  const re = $('stRank');
+  if (re.textContent !== r.rank) {
+    re.textContent = r.rank;
+    re.classList.add('up');
+    setTimeout(() => re.classList.remove('up'), 250);
+  }
+}
 bag.onAnalysis = (a, prev) => {
-  $('stCross').textContent = a.crossings;
+  showEstimate(a);
   const ke = $('stKnot');
   ke.textContent = a.knots;
   if (state !== 'tangle') return;
@@ -223,11 +219,10 @@ function enterBag(id) {
   bag.reset();
   bag.dropIn();
   bag.active = false;
-  setTool('over');
   active = bag;
   $('speech').classList.remove('show');
   $('caption').classList.remove('show');
-  $('stCross').textContent = '0'; $('stKnot').textContent = '0';
+  showEstimate(bag.analysis); $('stKnot').textContent = '0';
   $('timeNum').textContent = TANGLE_SEC.toFixed(1);
   $('timeBar').style.transform = 'scaleX(1)';
   $('hud').classList.remove('show');

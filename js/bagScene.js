@@ -1,6 +1,6 @@
 /*
  * カバンの中：プレイヤーがイヤホンをからませる場面。
- *   つまむ（上を通す）／くぐらせる（下を通す）／かきまぜる／カバンをふる
+ *   ケーブルをつまむ（越えるたびに上・下を交互に通す）／すきまをこする（かきまぜ）／カバンをふる
  */
 import * as THREE from '../lib/three.module.min.js';
 import { Cable, BAG, R } from './rope.js';
@@ -47,15 +47,15 @@ export class BagScene {
     this.cableMesh = new CableMesh(this.cable);
     this.scene.add(this.cableMesh.group);
     this.build();
-    this.tool = 'over';
     this.pointer = null;     // { id, x, y }
     this.hover = -1;
     this.active = false;     // 操作できるか
     this.shakeT = 0;
     this.camShake = 0;
-    this.stats = { drags: 0, unders: 0, stirs: 0, shakes: 0 };
+    this.stats = { drags: 0, stirs: 0, shakes: 0 };
     this.analysis = analyzeCable(this.cable);
     this.analyzeT = 0;
+    this.lastFlips = 0;
     this.onAnalysis = null;
     this.sound = null;
     this.dragSoundT = 0;
@@ -160,8 +160,9 @@ export class BagScene {
     this.scene.remove(this.cableMesh.group);
     this.cableMesh = new CableMesh(this.cable);
     this.scene.add(this.cableMesh.group);
-    this.stats = { drags: 0, unders: 0, stirs: 0, shakes: 0 };
+    this.stats = { drags: 0, stirs: 0, shakes: 0 };
     this.analysis = analyzeCable(this.cable);
+    this.lastFlips = 0;
     this.pointer = null;
     this.hover = -1;
     this.ring.visible = false;
@@ -217,7 +218,9 @@ export class BagScene {
   pointerDown(e) {
     if (!this.active || this.pointer) return;
     this.lastPointerType = e.pointerType;
-    const mode = e.button === 2 ? 'under' : this.tool;
+    // ケーブルの近くならつまむ。何もないところなら、かきまぜ
+    const i = this.pick(e.x, e.y);
+    const mode = i < 0 ? 'stir' : 'grab';
     this.pointer = { id: e.pointerId, x: e.x, y: e.y, mode, lx: e.x, ly: e.y, t: performance.now() };
     if (mode === 'stir') {
       const p = this.rayToPlane(e.x, e.y, 0);
@@ -229,21 +232,19 @@ export class BagScene {
       this.sound?.sfx('sfx_stir', { gain: 0.5 });
       return;
     }
-    const i = this.pick(e.x, e.y);
-    if (i < 0) { this.pointer = null; return; }
-    this.cable.grab(i, mode);
+    this.cable.grab(i, 'weave');
+    this.lastFlips = this.cable.weaveFlips;
     this.stats.drags++;
-    if (mode === 'under') this.stats.unders++;
     const p = this.cable.pos(i);
     this.pileY = p[1];
-    this.sound?.sfx('sfx_grab', { gain: 0.55, rate: mode === 'under' ? 0.8 : 1.1 });
+    this.sound?.sfx('sfx_grab', { gain: 0.55, rate: 1.1 });
     this.pointerMove(e);
   }
 
   pointerMove(e) {
     this.lastPointerType = e.pointerType;
     if (!this.pointer) {
-      if (this.active && e.pointerType === 'mouse' && this.tool !== 'stir') this.hover = this.pick(e.x, e.y);
+      if (this.active && e.pointerType === 'mouse') this.hover = this.pick(e.x, e.y);
       return;
     }
     if (e.pointerId !== this.pointer.id) return;
@@ -283,9 +284,9 @@ export class BagScene {
     const ptr = this.pointer;
     if (ptr && ptr.mode !== 'stir' && c.grabbed >= 0) {
       let y;
-      if (ptr.mode === 'under') y = R * 0.55;
+      const gp = c.pos(c.grabbed);
+      if (c.grabMode === 'under') { y = R * 0.55; this.pileY = gp[1]; }
       else {
-        const gp = c.pos(c.grabbed);
         const around = c.pileHeightNear(gp[0], gp[2], 1.8);
         const want = Math.min(BAG.h - 1, Math.max(1.9, around + 1.15));
         this.pileY += (want - this.pileY) * Math.min(1, dt * 10);
@@ -293,6 +294,11 @@ export class BagScene {
       }
       const p = this.rayToPlane(ptr.x, ptr.y, y);
       if (p) c.setTarget(p[0], p[1], p[2]);
+      // 上・下が入れかわったら、小さく鳴らす
+      if (c.weaveFlips !== this.lastFlips) {
+        this.lastFlips = c.weaveFlips;
+        this.sound?.sfx('sfx_grab', { gain: 0.28, rate: c.grabMode === 'under' ? 1.35 : 0.8 });
+      }
       // 引きずる音
       const sp = Math.hypot(ptr.x - ptr.lx, ptr.y - ptr.ly) / Math.max(dt, 1e-3);
       this.dragSoundT -= dt;

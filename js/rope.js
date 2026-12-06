@@ -7,6 +7,11 @@
  * 位置ベースの Verlet 法を細かいサブステップで回す。ケーブル同士の当たり判定（カプセル同士）を
  * 毎サブステップ行い、1 サブステップの移動量を太さより小さく抑えるので、ケーブルがすり抜けない。
  * すり抜けないので、結び目は「端を輪にくぐらせた」ときにしかできない（本物と同じ）。
+ *
+ * 横からぶつかったケーブルが「上に乗り上げるか、下にもぐるか」は、次のように決める。
+ *   - つまんで動かすとき（ぬいぬい）：ほかのケーブルを越えるたびに、上・下・上…と交互にする
+ *   - ふった直後・かきまぜ中：ばらばらに決める（もみくちゃにされて、下にもぐりこむ）
+ * どちらもすり抜けではないので、できた結び目は本物。
  */
 
 export const SEG = 1.0;          // 1 区間の長さ
@@ -20,7 +25,13 @@ export const N_MAIN = 36;        // 本線の区間数
 export const N_BRANCH = 22;      // L・R それぞれの区間数
 
 const GRAVITY = -55;
-export const PHYS = { floorFriction: 0.15, cableFriction: 0.04 };
+export const PHYS = {
+  floorFriction: 0.15, cableFriction: 0.04,
+  gather: 35,        // ふった直後に真ん中へ寄る強さ
+  tumble: 1.0,       // ふったあと、もみくちゃ（上下ばらばら）が続く秒数
+  shakeUp: 12,       // ふったときの上向きの勢い
+  shakeSide: 1,      // 横向きの勢い（倍率）
+};
 const SUBSTEPS = 12;
 const MAX_DRAG_SPEED = 38;       // つまんだ点が動く最大の速さ（すり抜け防止）
 const MAX_STEP = R * 0.45;       // 1 サブステップで動ける距離の上限
@@ -45,7 +56,8 @@ export class Cable {
     this.q = new Float64Array(n * 3);      // 1 サブステップ前の位置
     this.w = new Float64Array(n).fill(1);  // 質量の逆数
     this.rad = new Float64Array(n).fill(R);
-    this.flag = new Int8Array(n);          // +1 上を通す / -1 下をくぐる / 0 ふつう
+    this.flag = new Int8Array(n);          // +1 上を通す / -1 下をくぐる / 0 ふつう（つまんだところ）
+    this.aflag = new Int8Array(n);         // 同じ意味。ふった直後・かきまぜ中に、ばらばらに決める
     this.w[this.jack] = 0.6; this.rad[this.jack] = JACK_R;
     this.w[this.budL] = 0.45; this.rad[this.budL] = BUD_R;
     this.w[this.budR] = 0.45; this.rad[this.budR] = BUD_R;
@@ -99,9 +111,18 @@ export class Cable {
     for (let i = 0; i < this.bigs.length; i++) for (let j = i + 1; j < this.bigs.length; j++) this.bigPairs.push(this.bigs[i], -1 - this.bigs[j]);
 
     this.grabbed = -1;
-    this.grabMode = 'over';
+    this.grabMode = 'over';     // いまの上下（'over' | 'under'）
+    this.weaving = false;       // ぬいぬい（越えるたびに上下を入れかえる）
+    this.weaveFlips = 0;        // 上下を入れかえた回数（音に使う）
+    this.headPrev = [0, 0];
+    this.lastCross = -1;
+    this.lastCrossT = -1;
     this.target = [0, 0, 0];
     this.spoon = null;          // { x, z, vx, vz, r }
+    this.tumble = 0;            // ふった直後の残り時間（秒）
+    this.agitateT = 0;
+    this.aflagOn = false;
+    this.rnd = Math.random;
     this.contacts = 0;          // 直近のステップの接触数（音に使う）
     this.time = 0;
     this.layoutFlat();
@@ -133,14 +154,76 @@ export class Cable {
     }
   }
 
-  grab(i, mode) {
+  /** mode: 'weave'（ぬいぬい：上・下を交互に）| 'over'（いつも上）| 'under'（いつも下） */
+  grab(i, mode = 'weave') {
     this.release();
     this.grabbed = i;
-    this.grabMode = mode;
+    this.weaving = mode === 'weave';
+    this.grabMode = mode === 'under' ? 'under' : 'over';
     this.w[i] = 0;
-    const n = this.n, f = mode === 'under' ? -1 : 1;
-    for (let k = 0; k < n; k++) if (this.hop[i * n + k] <= 6) this.flag[k] = f;
+    this.setGrabFlags(this.grabMode === 'under' ? -1 : 1);
     this.target = [this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]];
+    this.headPrev = [this.p[i * 3], this.p[i * 3 + 2]];
+    this.lastCross = -1;
+  }
+
+  setGrabFlags(f) {
+    const n = this.n, i = this.grabbed, H = this.weaving ? 5 : 6;
+    for (let k = 0; k < n; k++) if (this.hop[i * n + k] <= H) this.flag[k] = f;
+  }
+
+  /**
+   * ぬいぬい：つまんだ点が（真上から見て）ほかのケーブルを越えたら、次は逆の上下にする。
+   * 実際に上を通ったか下を通ったかを高さで見て、その逆にするので、必ず交互になる。
+   */
+  weaveCheck() {
+    const g = this.grabbed, { p, n, hop, edges } = this;
+    const x1 = p[g * 3], z1 = p[g * 3 + 2], x0 = this.headPrev[0], z0 = this.headPrev[1];
+    this.headPrev = [x1, z1];
+    const mdx = x1 - x0, mdz = z1 - z0;
+    if (mdx * mdx + mdz * mdz < 1e-6) return;
+    for (let e = 0; e < edges.length; e++) {
+      const [a, b] = edges[e];
+      if (Math.min(hop[g * n + a], hop[g * n + b]) < 4) continue;
+      const ax = p[a * 3], az = p[a * 3 + 2], ex = p[b * 3] - ax, ez = p[b * 3 + 2] - az;
+      const den = mdx * ez - mdz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((ax - x0) * ez - (az - z0) * ex) / den;
+      const u = ((ax - x0) * mdz - (az - z0) * mdx) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      // 区間のつなぎ目をまたいだだけ（同じ交差を 2 回数えない）
+      const lc = this.lastCross;
+      if (lc >= 0 && this.time - this.lastCrossT < 0.3 && Math.min(hop[lc * n + a], hop[lc * n + b]) <= 1) continue;
+      this.lastCross = a; this.lastCrossT = this.time;
+      const ey = p[a * 3 + 1] + (p[b * 3 + 1] - p[a * 3 + 1]) * u;
+      const wentOver = p[g * 3 + 1] > ey;
+      this.grabMode = wentOver ? 'under' : 'over';
+      this.setGrabFlags(wentOver ? -1 : 1);
+      this.weaveFlips++;
+      return;
+    }
+  }
+
+  /** ふった直後・かきまぜ中：近くのケーブルの上下をばらばらに決めなおす */
+  agitate(dt) {
+    const { n, p, aflag } = this;
+    const sp = this.spoon;
+    if (this.tumble <= 0 && !sp) {
+      if (this.aflagOn) { aflag.fill(0); this.aflagOn = false; }
+      return;
+    }
+    this.agitateT -= dt;
+    if (this.agitateT > 0) return;
+    this.agitateT = 0.18;
+    this.aflagOn = true;
+    const reach = sp ? (sp.r + 3) ** 2 : 0;
+    for (let i = 0; i < n; i += 3) {
+      const s = this.rnd() < 0.5 ? 1 : -1;
+      for (let k = i; k < i + 3 && k < n; k++) {
+        const near = this.tumble > 0 || (p[k * 3] - sp.x) ** 2 + (p[k * 3 + 2] - sp.z) ** 2 < reach;
+        aflag[k] = near ? s : 0;
+      }
+    }
   }
 
   release() {
@@ -150,6 +233,7 @@ export class Cable {
     // 手を離した瞬間の速さは控えめに
     for (let a = 0; a < 3; a++) this.q[i * 3 + a] = this.p[i * 3 + a] - (this.p[i * 3 + a] - this.q[i * 3 + a]) * 0.3;
     this.grabbed = -1;
+    this.weaving = false;
     this.flag.fill(0);
   }
 
@@ -165,32 +249,40 @@ export class Cable {
     for (let i = 0; i < this.n; i++) {
       if (this.w[i] === 0) continue;
       const x = this.p[i * 3], z = this.p[i * 3 + 2];
-      const vy = power * (13 + 8 * Math.sin(k1 * x + k2 * z + a1) + 4 * Math.sin(k3 * (x - z) + a2));
-      const vx = power * (ux + 10 * Math.sin(k2 * z + a2) - spin * z);
-      const vz = power * (uz + 10 * Math.sin(k1 * x + a3) + spin * x);
+      const vy = power * (PHYS.shakeUp + 8 * Math.sin(k1 * x + k2 * z + a1) + 4 * Math.sin(k3 * (x - z) + a2));
+      const vx = power * PHYS.shakeSide * (ux + 10 * Math.sin(k2 * z + a2) - spin * z);
+      const vz = power * PHYS.shakeSide * (uz + 10 * Math.sin(k1 * x + a3) + spin * x);
       this.q[i * 3] -= vx * h; this.q[i * 3 + 1] -= vy * h; this.q[i * 3 + 2] -= vz * h;
     }
+    this.tumble = PHYS.tumble;
+    this.agitateT = 0;
   }
 
   step(dt) {
     dt = Math.min(dt, 1 / 30);
     const h = dt / SUBSTEPS;
+    this.agitate(dt);
     let contacts = 0;
     for (let s = 0; s < SUBSTEPS; s++) contacts += this.substep(h);
     this.contacts = contacts / SUBSTEPS;
     this.time += dt;
+    this.tumble = Math.max(0, this.tumble - dt);
+    if (this.grabbed >= 0 && this.weaving) this.weaveCheck();
   }
 
   substep(h) {
     const { p, q, w, n } = this;
     const damp = 0.999;
     const g = GRAVITY * h * h;
+    // ふった直後は、カバンの底がたわんで真ん中に寄る
+    const gather = this.tumble > 0 ? PHYS.gather * h * h : 0;
     // 動かす
     for (let i = 0; i < n; i++) {
       if (w[i] === 0) continue;
       const o = i * 3;
       let vx = (p[o] - q[o]) * damp, vy = (p[o + 1] - q[o + 1]) * damp, vz = (p[o + 2] - q[o + 2]) * damp;
       vy += g;
+      if (gather) { vx -= gather * p[o] / (BAG.w / 2); vz -= gather * p[o + 2] / (BAG.d / 2); }
       // 1 サブステップの移動量を制限（すり抜け防止）
       const sp = Math.hypot(vx, vy, vz);
       if (sp > MAX_STEP) { const f = MAX_STEP / sp; vx *= f; vy *= f; vz *= f; }
@@ -284,7 +376,7 @@ export class Cable {
   }
 
   collide() {
-    const { p, w, edges, pairs, rad, flag } = this;
+    const { p, w, edges, pairs, rad, flag, aflag } = this;
     let contacts = 0;
     const lim = (SEG + 2 * R) * (SEG + 2 * R) * 0.25 + 1e-9;
     for (let k = 0; k < pairs.length; k += 2) {
@@ -314,7 +406,7 @@ export class Cable {
       contacts++;
       if (dist > 1e-9) { nx /= dist; ny /= dist; nz /= dist; } else { nx = 0; ny = 1; nz = 0; }
       // 「上を通す」「下をくぐらせる」の向きづけ：横から近づいたときだけ、上下を決める
-      const fa = flag[a] || flag[b], fc = flag[c] || flag[d];
+      const fa = flag[a] || flag[b] || aflag[a] || aflag[b], fc = flag[c] || flag[d] || aflag[c] || aflag[d];
       if (fa !== fc) {
         const aBelow = fa === -1 || fc === 1;  // 区間 ab を下にしたい
         const dy = Py - Qy;
@@ -361,7 +453,7 @@ export class Cable {
       if (dist >= minD) continue;
       contacts++;
       if (dist > 1e-9) { nx /= dist; ny /= dist; nz /= dist; } else { nx = 0; ny = 1; nz = 0; }
-      const fi = flag[i], fs = flag[c] || flag[d];
+      const fi = flag[i] || aflag[i], fs = flag[c] || flag[d] || aflag[c] || aflag[d];
       if (fi !== fs) {
         const iBelow = fi === -1 || fs === 1;
         const dy = p[oi + 1] - (p[oc + 1] + vy * t);

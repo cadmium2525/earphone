@@ -180,9 +180,12 @@ export function analyzeCable(cable) {
   return { paths, crossings, lr, rg, compact, knotValue, knots, height: cy };
 }
 
-/** 解くのにかかる時間（秒）。これがスコア */
+/**
+ * 解くのにかかる時間（秒）。これがスコア。
+ * 見た目のぐちゃぐちゃ（交差・LとRのねじれ・まとまり）だけでも時間がかかり、本物の結び目でぐっと伸びる。
+ */
 export function untangleSeconds(a) {
-  const base = 5 + 0.35 * a.crossings + 0.8 * a.lr + 45 * a.knotValue;
+  const base = 5 + 1.0 * a.crossings + 1.5 * a.lr + 45 * a.knotValue;
   return Math.round(base * (1 + 0.5 * a.compact) * 10) / 10;
 }
 
@@ -228,8 +231,8 @@ export function techniques(a, stats) {
   else if (a.knots >= 1) out.push({ id: 'knot', name: '本結び', desc: '本物の結び目を作った' });
   if (a.knots >= 1 && stats.shakes === 0) out.push({ id: 'craft', name: '手しごと', desc: 'ふらずに結んだ' });
   if (a.knots >= 1 && stats.shakes >= 8 && stats.drags <= 2) out.push({ id: 'luck', name: '運まかせ', desc: 'ふるだけで結べた' });
-  if (a.crossings >= 70) out.push({ id: 'spaghetti', name: 'スパゲッティ', desc: '交差70以上' });
-  if (a.lr >= 8) out.push({ id: 'twist', name: 'LRねじねじ', desc: 'LとRが8回以上交差' });
+  if (a.crossings >= 35) out.push({ id: 'spaghetti', name: 'スパゲッティ', desc: '交差35以上' });
+  if (a.lr >= 6) out.push({ id: 'twist', name: 'LRねじねじ', desc: 'LとRが6回以上交差' });
   if (a.compact >= 0.75) out.push({ id: 'ball', name: '毛玉', desc: 'ぎゅっと丸めた' });
   if (stats.stirs >= 6) out.push({ id: 'stir', name: 'かきまぜ名人', desc: 'かきまぜ6回以上' });
   if (a.crossings <= 3 && a.knots === 0) out.push({ id: 'kind', name: 'やさしい世界', desc: 'ほぼ からめなかった' });

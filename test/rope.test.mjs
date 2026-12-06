@@ -5,6 +5,7 @@ import { analyzeCable, untangleSeconds } from '../js/knot.js';
 let seed = 7;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const c = new Cable();
+c.rnd = rnd;
 const a0 = analyzeCable(c);
 console.log('initial', a0.crossings, a0.paths.map((p) => p.det).join(','));
 let maxStretch = 0, minGap = 9, worst = 0;
@@ -30,10 +31,10 @@ for (let sec = 0; sec < 30; sec++) {
   // ときどき端をつまんで引きずる
   if (sec % 3 === 1) {
     const i = [c.jack, c.budL, c.budR, 20, 45][Math.floor(rnd() * 5)];
-    c.grab(i, rnd() < 0.5 ? 'over' : 'under');
+    c.grab(i, ['weave', 'over', 'under'][Math.floor(rnd() * 3)]);
   }
   for (let f = 0; f < 60; f++) {
-    if (c.grabbed >= 0) c.setTarget(Math.sin(sec + f * 0.05) * 9, 2.5, Math.cos(sec * 1.3 + f * 0.05) * 6);
+    if (c.grabbed >= 0) c.setTarget(Math.sin(sec + f * 0.05) * 9, c.grabMode === 'under' ? 0.17 : 2.5, Math.cos(sec * 1.3 + f * 0.05) * 6);
     c.step(1 / 60); frames++;
     for (const [a, b] of c.edges) {
       const d = Math.hypot(c.p[a * 3] - c.p[b * 3], c.p[a * 3 + 1] - c.p[b * 3 + 1], c.p[a * 3 + 2] - c.p[b * 3 + 2]);
@@ -48,3 +49,6 @@ for (let sec = 0; sec < 30; sec++) {
 }
 const ms = (performance.now() - t0) / frames;
 console.log(`maxStretch=${(maxStretch * 100).toFixed(1)}%  minGap=${minGap.toFixed(3)} (2R=${2 * R})  ${ms.toFixed(2)} ms/frame`);
+// すり抜け（間がほぼ 0 になる）・伸びすぎがあれば失敗
+if (minGap < 0.4 || maxStretch > 0.3) { console.log('NG: ケーブルがすり抜けた／伸びすぎた'); process.exit(1); }
+console.log('OK  rope stable');

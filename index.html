@@ -46,8 +46,8 @@
       <li>あとでキャラクターが解く。<b>解くのにかかった時間</b>があなたの記録。長いほど、キャラはイライラ…！</li>
     </ol>
     <div class="tools-help" id="toolsHelp"></div>
-    <p class="tip"><b>コツ</b>：見た目のぐちゃぐちゃより<b>本物の結び目</b>が効く。ケーブルの<b>端（イヤホンかジャック）</b>をつまんで、輪の<b>下をくぐらせて</b>引き抜こう。カバンをふると、偶然結べることも。</p>
-    <p class="tip small">パソコン：右ドラッグでもくぐらせ。キー 1・2・3 で道具、スペースでふる。</p>
+    <p class="tip"><b>コツ</b>：ケーブルの<b>端（イヤホンかジャック）</b>をつまんで、山の中をぐるぐる動かすと、<b>本物の結び目</b>ができて時間がぐっと伸びる。ふるの連打でも、ときどき結べる。</p>
+    <p class="tip small">パソコン：スペースキーでもふれる。</p>
     <button class="btn primary close">わかった</button>
   </div>
 </div>
@@ -57,7 +57,7 @@
   <div class="card">
     <h2>20秒で、からませろ！</h2>
     <div class="tools-help" id="toolsHelp2"></div>
-    <p class="tip"><b>コツ</b>：端を輪の下にくぐらせると、本物の結び目ができる。</p>
+    <p class="tip"><b>コツ</b>：<b>端（イヤホンかジャック）</b>をつまんで、山の中をぐるぐる！</p>
     <button id="startBtn" class="btn primary">スタート</button>
   </div>
 </div>
@@ -66,19 +66,19 @@
 <div id="hud" class="hud">
   <div class="top">
     <div class="timer"><div class="bar"><i id="timeBar"></i></div><b id="timeNum">20.0</b></div>
-    <div class="stats"><span>交差 <b id="stCross">0</b></span><span>結び目 <b id="stKnot">0</b></span></div>
+    <div class="stats"><span class="est">解くのに <b id="stTime">5.0秒</b><i id="stRank">D</i></span><span>結び目 <b id="stKnot">0</b></span></div>
   </div>
   <div id="toast" class="toast"></div>
   <div class="bottom">
-    <div class="toolbar" role="toolbar" aria-label="道具">
-      <button class="tool on" data-tool="over" aria-pressed="true"><svg viewBox="0 0 48 48"><path d="M4 32 H44" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".45"/><path d="M8 34 C 14 6, 34 6, 40 30" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M33 27 L40 32 L44 24" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>つまむ</span></button>
-      <button class="tool" data-tool="under" aria-pressed="false"><svg viewBox="0 0 48 48"><path d="M4 18 H44" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".45"/><path d="M8 14 C 14 42, 34 42, 40 18" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M33 21 L40 16 L44 24" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>くぐらせ</span></button>
-      <button class="tool" data-tool="stir" aria-pressed="false"><svg viewBox="0 0 48 48"><path d="M24 24 m0 0 a3 3 0 1 1 3 3 a7 7 0 1 1 -8 -8 a11 11 0 1 1 13 13 a15 15 0 0 1 -18 -2" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg><span>かきまぜ</span></button>
-    </div>
+    <p class="hint"><span>ケーブルを<b>つまんで</b>ぐちゃぐちゃ</span><span>すきまを<b>こする</b>と、かきまぜ</span></p>
     <button id="shakeBtn" class="tool shake"><svg viewBox="0 0 48 48"><path d="M12 18 H36 L33 42 H15 Z" fill="currentColor" opacity=".9"/><path d="M18 18 C 18 8, 30 8, 30 18" fill="none" stroke="currentColor" stroke-width="4"/><path d="M5 22 L2 30 M43 22 L46 30 M7 34 L4 40 M41 34 L44 40" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg><span>ふる</span></button>
   </div>
 </div>
 <div id="count" class="count"></div>
+<template id="icons">
+  <svg data-icon="grab" viewBox="0 0 48 48"><path d="M4 30 H44" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".45"/><path d="M4 16 H44" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".45"/><path d="M8 40 C 14 34, 16 8, 24 8 S 32 40, 40 40" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>
+  <svg data-icon="stir" viewBox="0 0 48 48"><path d="M24 24 m0 0 a3 3 0 1 1 3 3 a7 7 0 1 1 -8 -8 a11 11 0 1 1 13 13 a15 15 0 0 1 -18 -2" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg>
+</template>
 
 <!-- 解く場面 -->
 <div id="clock" class="clock">
