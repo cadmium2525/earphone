@@ -5,7 +5,7 @@
  *
  *   node tools/balance.mjs [回数]
  */
-import { Cable, R } from '../js/rope.js';
+import { Cable } from '../js/rope.js';
 import { analyzeCable, untangleSeconds } from '../js/knot.js';
 
 const N = Number(process.argv[2] || 20);
@@ -19,7 +19,7 @@ function drag(c, i, mode, path, speed = 1) {
   let f = 0;
   for (const [x, z] of path) for (let k = 0; k < 300; k++) {
     const p = c.pos(i);
-    const y = c.grabMode === 'under' ? R * 0.55 : Math.max(1.9, c.pileHeightNear(p[0], p[2], 1.8) + 1.15);
+    const y = c.dragHeight(p[0], p[2]);
     // 人の指くらいの速さで目標を動かす
     const dx = x - p[0], dz = z - p[2], d = Math.hypot(dx, dz), st = 0.35 * speed;
     const k2 = d > st ? st / d : 1;
@@ -47,7 +47,7 @@ function scribble(c, i, frames, spread = 5) {
   for (const [x, z] of pts) {
     for (let k = 0; k < 60 && f < frames; k++, f++) {
       const p = c.pos(i);
-      const y = c.grabMode === 'under' ? R * 0.55 : Math.max(1.9, c.pileHeightNear(p[0], p[2], 1.8) + 1.15);
+      const y = c.dragHeight(p[0], p[2]);
       const dx = x - p[0], dz = z - p[2], d = Math.hypot(dx, dz), st = 0.4;
       const k2 = d > st ? st / d : 1;
       c.setTarget(p[0] + dx * k2, y, p[2] + dz * k2); c.step(1 / FPS);

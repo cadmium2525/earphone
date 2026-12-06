@@ -112,7 +112,7 @@ function lettering(text, color) {
 }
 
 export class CableMesh {
-  constructor(cable, { radius = 0.27, color = 0xf7f7f4, highlight = false } = {}) {
+  constructor(cable, { radius = 0.13, color = 0xf7f7f4, highlight = false } = {}) {
     this.cable = cable;
     this.group = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.0 });
@@ -141,7 +141,7 @@ export class CableMesh {
       nozzle.rotation.x = Math.PI / 2;
       nozzle.position.set(0, 0.48, 0.5);
       g.add(nozzle);
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 0.9, 14), white);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 0.9, 14), white);
       stem.position.y = -0.1;
       g.add(stem);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.06, 8, 20), new THREE.MeshStandardMaterial({ color: ringColor, roughness: 0.4 }));
@@ -158,7 +158,7 @@ export class CableMesh {
     this.budR = makeBud('R', '#ff4d5e');
     // ジャック
     this.jack = new THREE.Group();
-    const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.24, 0.95, 18), white);
+    const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.15, 0.95, 18), white);
     housing.position.y = 0.0;
     const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.85, 14), metal);
     plug.position.y = 0.88;
@@ -172,7 +172,7 @@ export class CableMesh {
     }
     shadowy(this.jack);
     // 分岐
-    this.splitter = shadowy(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.75, 16), white));
+    this.splitter = shadowy(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.17, 0.6, 16), white));
     this.group.add(this.budL, this.budR, this.jack, this.splitter);
     this._v = new THREE.Vector3();
     this._d = new THREE.Vector3();

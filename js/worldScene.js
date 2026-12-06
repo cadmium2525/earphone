@@ -388,7 +388,7 @@ export class World {
       n, p: Float64Array.from(ball), mainIdx: cable.mainIdx, lIdx: cable.lIdx, rIdx: cable.rIdx,
       budL: cable.budL, budR: cable.budR, jack: cable.jack, split: cable.split,
     };
-    const mesh = new CableMesh(proxy, { radius: 0.3 });
+    const mesh = new CableMesh(proxy, { radius: 0.17 });
     mesh.update();
     const group = new THREE.Group();
     const inner = new THREE.Group();

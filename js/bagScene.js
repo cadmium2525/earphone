@@ -285,10 +285,9 @@ export class BagScene {
     if (ptr && ptr.mode !== 'stir' && c.grabbed >= 0) {
       let y;
       const gp = c.pos(c.grabbed);
-      if (c.grabMode === 'under') { y = R * 0.55; this.pileY = gp[1]; }
+      const want = c.dragHeight(gp[0], gp[2]);
+      if (c.grabMode === 'under') { y = want; this.pileY = gp[1]; }
       else {
-        const around = c.pileHeightNear(gp[0], gp[2], 1.8);
-        const want = Math.min(BAG.h - 1, Math.max(1.9, around + 1.15));
         this.pileY += (want - this.pileY) * Math.min(1, dt * 10);
         y = this.pileY;
       }

@@ -15,7 +15,7 @@
  */
 
 export const SEG = 1.0;          // 1 区間の長さ
-export const R = 0.3;            // ケーブルの当たり判定の半径
+export const R = 0.15;           // ケーブルの当たり判定の半径（イヤホン本体の 1/4 くらいの細さ）
 export const BUD_R = 0.62;       // イヤホン本体の半径
 export const JACK_R = 0.42;      // ジャックの半径
 
@@ -26,7 +26,9 @@ export const N_BRANCH = 22;      // L・R それぞれの区間数
 
 const GRAVITY = -55;
 export const PHYS = {
-  floorFriction: 0.15, cableFriction: 0.04,
+  floorFriction: 0.2,   // カバンの布との摩擦（1 サブステップで横の速さを減らす割合）
+  cableFriction: 0.25,  // ケーブル同士の摩擦（接したところの、ずれる速さを減らす割合）
+  stick: 1.2,           // これより遅いずれは止める（ゴムっぽく、くっついて止まる）
   gather: 35,        // ふった直後に真ん中へ寄る強さ
   tumble: 1.0,       // ふったあと、もみくちゃ（上下ばらばら）が続く秒数
   shakeUp: 12,       // ふったときの上向きの勢い
@@ -35,6 +37,7 @@ export const PHYS = {
 const SUBSTEPS = 12;
 const MAX_DRAG_SPEED = 38;       // つまんだ点が動く最大の速さ（すり抜け防止）
 const MAX_STEP = R * 0.45;       // 1 サブステップで動ける距離の上限
+const SIDE = R * 0.85;           // 上下の差がこれより小さければ「横からぶつかった」とみなす
 
 export class Cable {
   constructor() {
@@ -123,6 +126,7 @@ export class Cable {
     this.agitateT = 0;
     this.aflagOn = false;
     this.rnd = Math.random;
+    this.h = 1 / 60 / SUBSTEPS;
     this.contacts = 0;          // 直近のステップの接触数（音に使う）
     this.time = 0;
     this.layoutFlat();
@@ -271,6 +275,7 @@ export class Cable {
   }
 
   substep(h) {
+    this.h = h;
     const { p, q, w, n } = this;
     const damp = 0.999;
     const g = GRAVITY * h * h;
@@ -306,10 +311,10 @@ export class Cable {
     for (const [a, b] of this.edges) this.distance(a, b, SEG, 1);
     // 曲げ（ゆるくまっすぐに戻ろうとする）
     for (const [a, c, k] of this.bends) this.distance(a, c, SEG * 1.9, k, true);
-    // ケーブル同士
-    const contacts = this.collide();
     // もう一度長さ
     for (const [a, b] of this.edges) this.distance(a, b, SEG, 1);
+    // ケーブル同士（細いので、めり込みを残さないよう最後に解く）
+    const contacts = this.collide();
     // カバンの壁と床
     for (let i = 0; i < n; i++) if (w[i] > 0) this.clampBounds(i, false);
     return contacts;
@@ -340,9 +345,10 @@ export class Cable {
     if (p[o + 1] < lowFloor) {
       p[o + 1] = lowFloor;
       if (!kinematic) {
-        // 床の摩擦
-        const fr = PHYS.floorFriction;
-        q[o] += (p[o] - q[o]) * fr; q[o + 2] += (p[o + 2] - q[o + 2]) * fr;
+        // 床の摩擦（ゆっくりなら止める）
+        const vx = p[o] - q[o], vz = p[o + 2] - q[o + 2];
+        const fr = vx * vx + vz * vz < (PHYS.stick * this.h) ** 2 ? 1 : PHYS.floorFriction;
+        q[o] += vx * fr; q[o + 2] += vz * fr;
         if (q[o + 1] < p[o + 1]) q[o + 1] = p[o + 1];
       }
     }
@@ -410,7 +416,7 @@ export class Cable {
       if (fa !== fc) {
         const aBelow = fa === -1 || fc === 1;  // 区間 ab を下にしたい
         const dy = Py - Qy;
-        if (aBelow ? dy < 0.25 : dy > -0.25) {
+        if (aBelow ? dy < SIDE : dy > -SIDE) {
           const hlen = Math.hypot(nx, nz);
           const hx = hlen > 1e-6 ? (nx / hlen) * 0.35 : 0, hz = hlen > 1e-6 ? (nz / hlen) * 0.35 : 0;
           const vy2 = aBelow ? -1 : 1;
@@ -428,9 +434,7 @@ export class Cable {
       p[ob] += nx * kb; p[ob + 1] += ny * kb; p[ob + 2] += nz * kb;
       p[oc] -= nx * kc; p[oc + 1] -= ny * kc; p[oc + 2] -= nz * kc;
       p[od] -= nx * kd; p[od + 1] -= ny * kd; p[od + 2] -= nz * kd;
-      // ケーブル同士の摩擦（接したところの速さを少し落とす）
-      const cf = PHYS.cableFriction;
-      this.frictionAt(a, cf); this.frictionAt(b, cf); this.frictionAt(c, cf); this.frictionAt(d, cf);
+      this.friction(a, b, s, c, d, t, nx, ny, nz);
     }
     // ジャック・イヤホンの大きな当たり判定
     const bp = this.bigPairs;
@@ -457,7 +461,7 @@ export class Cable {
       if (fi !== fs) {
         const iBelow = fi === -1 || fs === 1;
         const dy = p[oi + 1] - (p[oc + 1] + vy * t);
-        if (iBelow ? dy < 0.25 : dy > -0.25) {
+        if (iBelow ? dy < SIDE : dy > -SIDE) {
           const hlen = Math.hypot(nx, nz);
           const hx = hlen > 1e-6 ? (nx / hlen) * 0.35 : 0, hz = hlen > 1e-6 ? (nz / hlen) * 0.35 : 0;
           const vy2 = iBelow ? -1 : 1, nl = Math.hypot(hx, vy2, hz);
@@ -471,6 +475,7 @@ export class Cable {
       const kc = w[c] * (1 - t) * lam, kd = w[d] * t * lam;
       p[oc] -= nx * kc; p[oc + 1] -= ny * kc; p[oc + 2] -= nz * kc;
       p[od] -= nx * kd; p[od + 1] -= ny * kd; p[od + 2] -= nz * kd;
+      this.friction(i, i, 0, c, d, t, nx, ny, nz);
     }
     return contacts;
   }
@@ -489,10 +494,37 @@ export class Cable {
     p[oj] -= nx * w[j] * lam; p[oj + 1] -= ny * w[j] * lam; p[oj + 2] -= nz * w[j] * lam;
   }
 
-  frictionAt(i, k) {
-    if (this.w[i] === 0) return;
-    const o = i * 3, { p, q } = this;
-    q[o] += (p[o] - q[o]) * k; q[o + 1] += (p[o + 1] - q[o + 1]) * k; q[o + 2] += (p[o + 2] - q[o + 2]) * k;
+  /**
+   * ケーブル同士の摩擦。接したところ（区間 ab の s の点と、区間 cd の t の点）の、
+   * 法線と直角な向きの相対速度を減らす。ゆっくりなら止める。
+   * 片方だけを遅くするのではなく、もう片方を引きずる（つまんで動かすと、触れたケーブルも少しついてくる）。
+   */
+  friction(a, b, s, c, d, t, nx, ny, nz) {
+    const { p, q, w } = this;
+    const ka = w[a] * (1 - s), kb = w[b] * s, kc = w[c] * (1 - t), kd = w[d] * t;
+    const W = ka * (1 - s) + kb * s + kc * (1 - t) + kd * t;
+    if (W < 1e-9) return;
+    const oa = a * 3, ob = b * 3, oc = c * 3, od = d * 3;
+    let rx = (1 - s) * (p[oa] - q[oa]) + s * (p[ob] - q[ob]) - (1 - t) * (p[oc] - q[oc]) - t * (p[od] - q[od]);
+    let ry = (1 - s) * (p[oa + 1] - q[oa + 1]) + s * (p[ob + 1] - q[ob + 1]) - (1 - t) * (p[oc + 1] - q[oc + 1]) - t * (p[od + 1] - q[od + 1]);
+    let rz = (1 - s) * (p[oa + 2] - q[oa + 2]) + s * (p[ob + 2] - q[ob + 2]) - (1 - t) * (p[oc + 2] - q[oc + 2]) - t * (p[od + 2] - q[od + 2]);
+    const vn = rx * nx + ry * ny + rz * nz;
+    rx -= vn * nx; ry -= vn * ny; rz -= vn * nz;
+    const vt = Math.hypot(rx, ry, rz);
+    if (vt < 1e-12) return;
+    const k = (vt < PHYS.stick * this.h ? 1 : PHYS.cableFriction) / W;
+    rx *= k; ry *= k; rz *= k;
+    // 速さ = p - q なので、q を動かして速さだけ変える
+    q[oa] += rx * ka; q[oa + 1] += ry * ka; q[oa + 2] += rz * ka;
+    if (b !== a) { q[ob] += rx * kb; q[ob + 1] += ry * kb; q[ob + 2] += rz * kb; }
+    q[oc] -= rx * kc; q[oc + 1] -= ry * kc; q[oc + 2] -= rz * kc;
+    q[od] -= rx * kd; q[od + 1] -= ry * kd; q[od + 2] -= rz * kd;
+  }
+
+  /** つまんで動かすときの高さ：上を通すなら山より上、下をくぐらせるなら床すれすれ */
+  dragHeight(x, z) {
+    if (this.grabMode === 'under') return R * 0.55;
+    return Math.min(BAG.h - 1, Math.max(1.2, this.pileHeightNear(x, z, 1.8) + 0.75));
   }
 
   /** 画面上の点に一番近い粒子（project は [x, y, z] → [sx, sy]） */
