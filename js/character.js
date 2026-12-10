@@ -243,15 +243,17 @@ const emoteTex = (k) => (EMOTE_TEX[k] ||= emoteTexture(k));
 
 // ───────────────────────── キャラクター ─────────────────────────
 export class Character {
-  constructor() {
+  /** colors: 服や髪の色（通りすがりの人など、ほかの人を作るとき） */
+  constructor(colors = {}) {
+    const C = { hoodie: '#f4b63f', hoodieDark: '#e09a23', pants: '#34406b', sole: '#e45b5b', hair: '#3d2a24', ...colors };
     this.root = new THREE.Group();
-    const hoodie = mat('#f4b63f');
-    const hoodieDark = mat('#e09a23');
-    const pants = mat('#34406b');
+    const hoodie = mat(C.hoodie);
+    const hoodieDark = mat(C.hoodieDark);
+    const pants = mat(C.pants);
     const shoe = mat('#fafafa', { roughness: 0.5 });
-    const sole = mat('#e45b5b');
+    const sole = mat(C.sole);
     this.skinMat = mat(SKIN.clone(), { roughness: 0.6 });
-    const hair = mat('#3d2a24', { roughness: 0.55 });
+    const hair = mat(C.hair, { roughness: 0.55 });
     this.hairMat = hair;
 
     this.hips = new THREE.Group();
@@ -384,6 +386,7 @@ export class Character {
     // イヤホン（耳に着けているとき）
     this.wornBuds = new THREE.Group();
     const bw = mat('#f7f7f4', { roughness: 0.3 });
+    this.budMat = bw;
     for (const side of [1, -1]) {
       const b = new THREE.Group();
       const h = sphere(0.1, bw); b.add(h);
@@ -419,6 +422,13 @@ export class Character {
     this.stomp = 0;
     this.jitter = 0;
     this._v = new THREE.Vector3();
+  }
+
+  /** 着けているイヤホンの色（イヤホンの種類） */
+  setEarphoneLook(look) {
+    this.budMat.color.set(look.weave ? look.color : look.bud ?? look.color);
+    this.budMat.metalness = look.metalness ?? 0;
+    this.budMat.roughness = Math.min(0.5, look.roughness ?? 0.3);
   }
 
   setFace(name) {

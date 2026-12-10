@@ -160,7 +160,65 @@ button { font: inherit; color: inherit; }
 .mute.off .x { display: inline; }
 .mute.off .wave { display: none; }
 
+/* 図鑑ボタンの「新しいのがある」点 */
+.btn .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); border: 2px solid var(--ink); margin-left: 2px; }
+.btn .dot[hidden] { display: none; }
+
+/* 挑戦状 */
+.vsbanner { margin: 0 0 10px; background: #ffe066; border: 2px solid var(--ink); border-radius: 12px; padding: 6px 10px; font-weight: 800; }
+.vsbanner[hidden] { display: none; }
+.vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin: 10px 0 4px; background: #fff; border: 3px solid var(--ink); border-radius: 16px; padding: 8px 10px; }
+.vs[hidden] { display: none; }
+.vs .side { display: flex; flex-direction: column; font-weight: 800; line-height: 1.2; }
+.vs .side small { font-size: 12px; font-weight: 700; }
+.vs .side b { font-size: clamp(18px, 4.6vw, 24px); font-variant-numeric: tabular-nums; }
+.vs .mid { font-weight: 800; font-size: 14px; }
+.vs .verdict { grid-column: 1 / -1; font-weight: 800; font-size: clamp(22px, 6vw, 30px); }
+.vs.win .verdict { color: var(--red); }
+.vs.lose .verdict { color: var(--navy); }
+.events { margin: 0 0 8px; font-weight: 700; font-size: 14px; }
+.events[hidden], .newitems[hidden] { display: none; }
+.newitems { margin: 0 0 10px; background: #fff1c9; border: 2px dashed var(--ink); border-radius: 12px; padding: 6px 10px; font-weight: 800; font-size: 14px; }
+.newitems b { color: var(--red); }
+
+/* イヤホンえらび */
+.ears-wrap { margin: 4px 0 14px; text-align: left; }
+.ears-title { margin: 0 0 6px; font-weight: 800; font-size: 14px; }
+.ears { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.ear { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; min-height: 64px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; cursor: pointer; font-weight: 800; font-size: 12px; line-height: 1.2; }
+.ear i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--ink); }
+.ear[aria-checked="true"] { background: var(--mustard); box-shadow: 0 3px 0 var(--ink); }
+.ear.locked { opacity: .55; cursor: not-allowed; }
+.ear.locked i { background: repeating-linear-gradient(45deg, #ddd 0 4px, #bbb 4px 8px) !important; }
+.ears-desc { margin: 6px 0 0; font-size: 13px; min-height: 2.6em; }
+/* 画面が低くても、スタートはいつも押せる */
+#brief #startBtn { position: sticky; bottom: 0; z-index: 1; }
+
+/* 解く側 */
+.timer.up { flex: 0 1 auto; padding: 4px 14px; gap: 8px; }
+.timer.up small { font-weight: 800; font-size: 12px; }
+.stats small { font-size: 12px; font-weight: 700; margin-left: 2px; }
+.tool.shake.small { width: 80px; min-height: 68px; background: #9fd7ff; }
+.btn.ghost.light { pointer-events: auto; background: rgba(255,246,230,.92); border-color: var(--ink); min-height: 44px; font-size: 15px; }
+#uresult { align-items: center; justify-content: center; background: rgba(20,26,46,.35); }
+
+/* 図鑑 */
+.card h2 small { font-size: 15px; }
+.dexbody { text-align: left; max-height: min(62vh, 560px); overflow: auto; margin-bottom: 12px; }
+.dexbody h3 { margin: 10px 0 6px; font-size: 16px; }
+.dexgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.dexitem { position: relative; background: #fff; border: 2px solid var(--ink); border-radius: 12px; padding: 6px 8px; font-size: 13px; line-height: 1.35; }
+.dexitem b { display: block; font-size: 14px; }
+.dexitem.locked { background: #ece6da; color: rgba(58,29,29,.5); }
+.dexitem .new { position: absolute; top: -8px; right: -4px; background: var(--red); color: #fff; border: 2px solid var(--ink); border-radius: 999px; font-size: 11px; font-weight: 800; padding: 0 6px; }
+
 @media (max-width: 600px) {
+  .ears { gap: 4px; }
+  .ear { min-height: 52px; padding: 5px 1px; font-size: 10px; }
+  .ear i { width: 20px; height: 20px; }
+  .tools-help { gap: 6px; margin: 8px 0; }
+  .tools-help div { font-size: 12.5px; padding: 6px 8px; }
+  .tools-help svg { width: 28px; height: 28px; }
   .detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tools-help { grid-template-columns: minmax(0, 1fr); }
   .tool { width: 64px; font-size: 12px; }

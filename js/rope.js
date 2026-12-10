@@ -12,7 +12,11 @@
  *   - つまんで動かすとき（ぬいぬい）：ほかのケーブルを越えるたびに、上・下・上…と交互にする
  *   - ふった直後・かきまぜ中：ばらばらに決める（もみくちゃにされて、下にもぐりこむ）
  * どちらもすり抜けではないので、できた結び目は本物。
+ *
+ * カバンの奥には、カギの付いたキーリングが壁にもたれている（動かない障害物）。
+ * ケーブルが輪をくぐると、解くのがさらに面倒になる。
  */
+import { earphone } from './earphones.js';
 
 export const SEG = 1.0;          // 1 区間の長さ
 export const R = 0.15;           // ケーブルの当たり判定の半径（イヤホン本体の 1/4 くらいの細さ）
@@ -25,10 +29,8 @@ export const N_MAIN = 36;        // 本線の区間数
 export const N_BRANCH = 22;      // L・R それぞれの区間数
 
 const GRAVITY = -55;
+// 摩擦・かたさはイヤホンの種類ごと（earphones.js の phys）
 export const PHYS = {
-  floorFriction: 0.2,   // カバンの布との摩擦（1 サブステップで横の速さを減らす割合）
-  cableFriction: 0.25,  // ケーブル同士の摩擦（接したところの、ずれる速さを減らす割合）
-  stick: 1.2,           // これより遅いずれは止める（ゴムっぽく、くっついて止まる）
   gather: 35,        // ふった直後に真ん中へ寄る強さ
   tumble: 1.0,       // ふったあと、もみくちゃ（上下ばらばら）が続く秒数
   shakeUp: 12,       // ふったときの上向きの勢い
@@ -39,8 +41,32 @@ const MAX_DRAG_SPEED = 38;       // つまんだ点が動く最大の速さ（�
 const MAX_STEP = R * 0.45;       // 1 サブステップで動ける距離の上限
 const SIDE = R * 0.85;           // 上下の差がこれより小さければ「横からぶつかった」とみなす
 
+/**
+ * キーリング：カバンの奥の壁にもたれた輪（真上から見ると楕円）と、床に落ちたカギ 2 本。
+ * 輪は軸 u（上・奥向き）と x 軸で張る平面にあり、n はその法線。
+ */
+export const KEYRING = (() => {
+  const tilt = 35 * Math.PI / 180;
+  const c = [8.3, 1.5, -6.55];
+  const u = [0, Math.cos(tilt), -Math.sin(tilt)];
+  const n = [0, Math.sin(tilt), Math.cos(tilt)];
+  const r = 1.3, tube = 0.09;
+  const bottom = [c[0], c[1] - r * u[1], c[2] - r * u[2]];
+  return {
+    c, u, n, r, tube, tilt, bottom,
+    keys: [
+      { a: [7.95, 0.24, -5.45], b: [6.85, 0.24, -4.25], r: 0.3 },
+      { a: [8.7, 0.24, -5.5], b: [9.75, 0.24, -4.45], r: 0.3 },
+    ],
+  };
+})();
+const RING_SEGS = 18;
+
 export class Cable {
-  constructor() {
+  /** type: イヤホンの種類（earphones.js）、ring: カバンにキーリングがあるか */
+  constructor({ type = 'std', ring = true } = {}) {
+    this.type = earphone(type).id;
+    this.ph = earphone(type).phys;
     // 粒子の並び：0..N_MAIN が本線（0 = ジャック、N_MAIN = 分岐）、続いて L、R
     this.split = N_MAIN;
     this.mainIdx = Array.from({ length: N_MAIN + 1 }, (_, i) => i);
@@ -72,11 +98,12 @@ export class Cable {
     const bends = [];
     for (const chain of [this.mainIdx, this.lIdx, this.rIdx]) {
       for (let i = 0; i + 1 < chain.length; i++) edges.push([chain[i], chain[i + 1]]);
-      for (let i = 0; i + 2 < chain.length; i++) bends.push([chain[i], chain[i + 2], 0.06]);
+      for (let i = 0; i + 2 < chain.length; i++) bends.push([chain[i], chain[i + 2], this.ph.bend]);
     }
     // 分岐をまたぐ曲げ（ゆるめ）
     const m = this.mainIdx;
-    bends.push([m[m.length - 2], this.lIdx[1], 0.02], [m[m.length - 2], this.rIdx[1], 0.02]);
+    const bs = this.ph.bend / 3;
+    bends.push([m[m.length - 2], this.lIdx[1], bs], [m[m.length - 2], this.rIdx[1], bs]);
     this.edges = edges;
     this.bends = bends;
 
@@ -125,7 +152,22 @@ export class Cable {
     this.tumble = 0;            // ふった直後の残り時間（秒）
     this.agitateT = 0;
     this.aflagOn = false;
+    this.calm = false;          // 解く側：ふっても、かきまぜても、上下をばらばらにしない
     this.rnd = Math.random;
+    // 動かない障害物（キーリングの輪とカギ）：{ a, b, r }（カプセル）
+    this.obstacles = [];
+    this.ring = ring ? KEYRING : null;
+    if (ring) {
+      const K = KEYRING;
+      const pt = (k) => {
+        const a = (k / RING_SEGS) * Math.PI * 2, ca = Math.cos(a) * K.r, sa = Math.sin(a) * K.r;
+        return [K.c[0] + ca, K.c[1] + sa * K.u[1], K.c[2] + sa * K.u[2]];
+      };
+      for (let k = 0; k < RING_SEGS; k++) this.obstacles.push({ a: pt(k), b: pt(k + 1), r: K.tube });
+      for (const key of K.keys) this.obstacles.push(key);
+      // ざっくりした外枠（遠いケーブルを飛ばす）
+      this.obsBound = { x: K.c[0], z: K.c[2] + 0.6, r: 3.2 };
+    }
     this.h = 1 / 60 / SUBSTEPS;
     this.contacts = 0;          // 直近のステップの接触数（音に使う）
     this.time = 0;
@@ -212,7 +254,7 @@ export class Cable {
   agitate(dt) {
     const { n, p, aflag } = this;
     const sp = this.spoon;
-    if (this.tumble <= 0 && !sp) {
+    if (this.calm || (this.tumble <= 0 && !sp)) {
       if (this.aflagOn) { aflag.fill(0); this.aflagOn = false; }
       return;
     }
@@ -258,7 +300,7 @@ export class Cable {
       const vz = power * PHYS.shakeSide * (uz + 10 * Math.sin(k1 * x + a3) + spin * x);
       this.q[i * 3] -= vx * h; this.q[i * 3 + 1] -= vy * h; this.q[i * 3 + 2] -= vz * h;
     }
-    this.tumble = PHYS.tumble;
+    if (!this.calm) this.tumble = PHYS.tumble;
     this.agitateT = 0;
   }
 
@@ -303,16 +345,19 @@ export class Cable {
       q[o] = p[o]; q[o + 1] = p[o + 1]; q[o + 2] = p[o + 2];
       p[o] += dx * f; p[o + 1] += dy * f; p[o + 2] += dz * f;
       this.clampBounds(this.grabbed, true);
+      // つまんだ点も、キーリング・カギは通り抜けられない（輪の縁をすべる）
+      if (this.obstacles.length) this.pushOutStatic(this.grabbed);
     }
     // スプーン（かきまぜ）
     if (this.spoon) this.applySpoon(h);
 
-    // 長さを保つ
-    for (const [a, b] of this.edges) this.distance(a, b, SEG, 1);
+    // 長さを保つ（カールコードは少し伸びる）
+    const st = this.ph.stretch;
+    for (const [a, b] of this.edges) this.distance(a, b, SEG, st);
     // 曲げ（ゆるくまっすぐに戻ろうとする）
     for (const [a, c, k] of this.bends) this.distance(a, c, SEG * 1.9, k, true);
     // もう一度長さ
-    for (const [a, b] of this.edges) this.distance(a, b, SEG, 1);
+    for (const [a, b] of this.edges) this.distance(a, b, SEG, st);
     // ケーブル同士（細いので、めり込みを残さないよう最後に解く）
     const contacts = this.collide();
     // カバンの壁と床
@@ -347,7 +392,7 @@ export class Cable {
       if (!kinematic) {
         // 床の摩擦（ゆっくりなら止める）
         const vx = p[o] - q[o], vz = p[o + 2] - q[o + 2];
-        const fr = vx * vx + vz * vz < (PHYS.stick * this.h) ** 2 ? 1 : PHYS.floorFriction;
+        const fr = vx * vx + vz * vz < (this.ph.stick * this.h) ** 2 ? 1 : this.ph.floor;
         q[o] += vx * fr; q[o + 2] += vz * fr;
         if (q[o + 1] < p[o + 1]) q[o + 1] = p[o + 1];
       }
@@ -477,7 +522,112 @@ export class Cable {
       p[od] -= nx * kd; p[od + 1] -= ny * kd; p[od + 2] -= nz * kd;
       this.friction(i, i, 0, c, d, t, nx, ny, nz);
     }
+    if (this.obstacles.length) contacts += this.collideObstacles();
     return contacts;
+  }
+
+  /** キーリング・カギ（動かない）とケーブルの当たり判定 */
+  collideObstacles() {
+    const { p, w, edges, rad, obstacles, bigs } = this;
+    const B = this.obsBound, reach = (B.r + SEG) ** 2;
+    let contacts = 0;
+    for (let e = 0; e < edges.length; e++) {
+      const [a, b] = edges[e];
+      const oa = a * 3, ob = b * 3;
+      const mx = (p[oa] + p[ob]) * 0.5 - B.x, mz = (p[oa + 2] + p[ob + 2]) * 0.5 - B.z;
+      if (mx * mx + mz * mz > reach) continue;
+      for (const o of obstacles) {
+        const hit = segSeg(p[oa], p[oa + 1], p[oa + 2], p[ob], p[ob + 1], p[ob + 2], o.a[0], o.a[1], o.a[2], o.b[0], o.b[1], o.b[2]);
+        const minD = R + o.r;
+        if (hit.d >= minD) continue;
+        contacts++;
+        let nx = hit.nx, ny = hit.ny, nz = hit.nz;
+        if (hit.d < 1e-9) { nx = 0; ny = 1; nz = 0; }
+        const s = hit.s;
+        const wa = w[a] * (1 - s) * (1 - s), wb = w[b] * s * s, ws = wa + wb;
+        if (ws < 1e-9) continue;
+        const lam = Math.min(minD - hit.d, MAX_STEP) / ws;
+        const ka = w[a] * (1 - s) * lam, kb = w[b] * s * lam;
+        p[oa] += nx * ka; p[oa + 1] += ny * ka; p[oa + 2] += nz * ka;
+        p[ob] += nx * kb; p[ob + 1] += ny * kb; p[ob + 2] += nz * kb;
+        this.staticFriction(a, b, s, nx, ny, nz);
+      }
+    }
+    // ジャック・イヤホン
+    for (const i of bigs) {
+      if (w[i] === 0) continue;
+      const oi = i * 3;
+      const mx = p[oi] - B.x, mz = p[oi + 2] - B.z;
+      if (mx * mx + mz * mz > reach) continue;
+      for (const o of obstacles) {
+        const hit = segSeg(p[oi], p[oi + 1], p[oi + 2], p[oi], p[oi + 1], p[oi + 2], o.a[0], o.a[1], o.a[2], o.b[0], o.b[1], o.b[2]);
+        const minD = rad[i] + o.r;
+        if (hit.d >= minD) continue;
+        contacts++;
+        const push = Math.min(minD - hit.d, MAX_STEP);
+        if (hit.d < 1e-9) { p[oi + 1] += push; continue; }
+        p[oi] += hit.nx * push; p[oi + 1] += hit.ny * push; p[oi + 2] += hit.nz * push;
+        this.staticFriction(i, i, 0, hit.nx, hit.ny, hit.nz);
+      }
+    }
+    return contacts;
+  }
+
+  /** 粒子 i（つまんでいる点）を障害物の外へ出す */
+  pushOutStatic(i) {
+    const { p } = this, o3 = i * 3;
+    for (let it = 0; it < 2; it++) {
+      for (const o of this.obstacles) {
+        const hit = segSeg(p[o3], p[o3 + 1], p[o3 + 2], p[o3], p[o3 + 1], p[o3 + 2], o.a[0], o.a[1], o.a[2], o.b[0], o.b[1], o.b[2]);
+        const minD = this.rad[i] + o.r;
+        if (hit.d >= minD) continue;
+        if (hit.d < 1e-9) { p[o3 + 1] += minD; continue; }
+        const push = minD - hit.d;
+        p[o3] += hit.nx * push; p[o3 + 1] += hit.ny * push; p[o3 + 2] += hit.nz * push;
+      }
+    }
+  }
+
+  /** 動かないものとの摩擦（ケーブル側だけ遅くする） */
+  staticFriction(a, b, s, nx, ny, nz) {
+    const { p, q } = this;
+    const oa = a * 3, ob = b * 3;
+    let rx = (1 - s) * (p[oa] - q[oa]) + s * (p[ob] - q[ob]);
+    let ry = (1 - s) * (p[oa + 1] - q[oa + 1]) + s * (p[ob + 1] - q[ob + 1]);
+    let rz = (1 - s) * (p[oa + 2] - q[oa + 2]) + s * (p[ob + 2] - q[ob + 2]);
+    const vn = rx * nx + ry * ny + rz * nz;
+    rx -= vn * nx; ry -= vn * ny; rz -= vn * nz;
+    const vt = Math.hypot(rx, ry, rz);
+    if (vt < 1e-12) return;
+    const k = vt < this.ph.stick * this.h ? 1 : this.ph.friction;
+    for (const [i, f] of b === a ? [[a, 1]] : [[a, 1 - s], [b, s]]) {
+      if (this.w[i] === 0) continue;
+      const o = i * 3;
+      q[o] += rx * k * f; q[o + 1] += ry * k * f; q[o + 2] += rz * k * f;
+    }
+  }
+
+  /**
+   * ケーブルがキーリングの輪を何回くぐっているか（輪の面をつらぬく区間の数）。
+   * 端から入れて抜けば 0 に戻る。くぐらせたまま引っぱっても、輪の縁にひっかかる。
+   */
+  ringThreads() {
+    if (!this.ring) return 0;
+    const K = this.ring, { p } = this;
+    const hole = K.r - K.tube;
+    let count = 0;
+    for (const [a, b] of this.edges) {
+      const oa = a * 3, ob = b * 3;
+      const sa = (p[oa] - K.c[0]) * K.n[0] + (p[oa + 1] - K.c[1]) * K.n[1] + (p[oa + 2] - K.c[2]) * K.n[2];
+      const sb = (p[ob] - K.c[0]) * K.n[0] + (p[ob + 1] - K.c[1]) * K.n[1] + (p[ob + 2] - K.c[2]) * K.n[2];
+      if ((sa > 0) === (sb > 0) || sa === sb) continue;
+      const t = sa / (sa - sb);
+      const x = p[oa] + (p[ob] - p[oa]) * t - K.c[0];
+      const y = p[oa + 1] + (p[ob + 1] - p[oa + 1]) * t - K.c[1];
+      const z = p[oa + 2] + (p[ob + 2] - p[oa + 2]) * t - K.c[2];
+      if (x * x + y * y + z * z < hole * hole) count++;
+    }
+    return count;
   }
 
   spherePush(i, j, minD) {
@@ -512,7 +662,7 @@ export class Cable {
     rx -= vn * nx; ry -= vn * ny; rz -= vn * nz;
     const vt = Math.hypot(rx, ry, rz);
     if (vt < 1e-12) return;
-    const k = (vt < PHYS.stick * this.h ? 1 : PHYS.cableFriction) / W;
+    const k = (vt < this.ph.stick * this.h ? 1 : this.ph.friction) / W;
     rx *= k; ry *= k; rz *= k;
     // 速さ = p - q なので、q を動かして速さだけ変える
     q[oa] += rx * ka; q[oa + 1] += ry * ka; q[oa + 2] += rz * ka;
@@ -554,6 +704,26 @@ export class Cable {
 
   /** 粒子 i の位置を配列で返す */
   pos(i) { return [this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]]; }
+}
+
+/** 線分 P0P1 と Q0Q1 の最近点。d は距離、n は Q から P への向き、s は P 側の位置 */
+const _hit = { d: 0, nx: 0, ny: 1, nz: 0, s: 0 };
+function segSeg(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz) {
+  const ux = bx - ax, uy = by - ay, uz = bz - az, vx = dx - cx, vy = dy - cy, vz = dz - cz;
+  const wx = ax - cx, wy = ay - cy, wz = az - cz;
+  const A = ux * ux + uy * uy + uz * uz, Bv = ux * vx + uy * vy + uz * vz, C = vx * vx + vy * vy + vz * vz;
+  const D = ux * wx + uy * wy + uz * wz, E = vx * wx + vy * wy + vz * wz;
+  const den = A * C - Bv * Bv;
+  let s = den > 1e-9 ? (Bv * E - C * D) / den : 0;
+  s = s < 0 ? 0 : s > 1 ? 1 : s;
+  let t = C > 1e-12 ? (Bv * s + E) / C : 0;
+  if (t < 0) { t = 0; s = A > 1e-12 ? -D / A : 0; s = s < 0 ? 0 : s > 1 ? 1 : s; }
+  else if (t > 1) { t = 1; s = A > 1e-12 ? (Bv - D) / A : 0; s = s < 0 ? 0 : s > 1 ? 1 : s; }
+  let nx = ax + ux * s - (cx + vx * t), ny = ay + uy * s - (cy + vy * t), nz = az + uz * s - (cz + vz * t);
+  const d = Math.hypot(nx, ny, nz);
+  if (d > 1e-9) { nx /= d; ny /= d; nz /= d; }
+  _hit.d = d; _hit.nx = nx; _hit.ny = ny; _hit.nz = nz; _hit.s = s;
+  return _hit;
 }
 
 /** 折れ線を角を丸めてなめらかにし、等間隔（SEG）に nSeg 区間ぶん取り出す（xz 平面） */

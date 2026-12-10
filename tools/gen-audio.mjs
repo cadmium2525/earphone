@@ -93,6 +93,68 @@ const SFX = {
   sfx_click: { preset: 'click' },
   sfx_ok: { preset: 'kettei' },
   sfx_sparkle: { preset: 'sparkle' },
+  // ── ハプニング ──
+  // ネコ「にゃー」：のこぎり波を、口の形（フォルマント）のフィルターで
+  sfx_meow: {
+    layers: [
+      { src: 'saw', freq: [[0, 480], [0.1, 760], [0.32, 700], [0.55, 470]], vibrato: { rate: 7, depth: 0.25 }, filter: { type: 'bp', freq: [[0, 900], [0.12, 1700], [0.45, 1100]], q: 4 }, amp: [[0, 0], [0.04, 1], [0.35, 0.8], [0.56, 0]], gain: 0 },
+      { src: 'saw', freq: [[0, 480], [0.1, 760], [0.32, 700], [0.55, 470]], vibrato: { rate: 7, depth: 0.25 }, filter: { type: 'bp', freq: [[0, 2600], [0.15, 3200], [0.5, 2400]], q: 6 }, amp: [[0, 0], [0.05, 0.7], [0.3, 0.5], [0.55, 0]], gain: -6 },
+      { src: 'noise', filter: { type: 'bp', freq: 3000, q: 1.5 }, amp: { a: 0.01, d: 0.12 }, gain: -18 },
+    ],
+    fx: [{ type: 'reverb', size: 0.3, decay: 0.5, mix: 0.1 }],
+    normalize: -2, seed: 3,
+  },
+  // バスが来て止まる：エンジンのうなり → ブレーキのキーッ → ドアのプシュー
+  sfx_bus: {
+    layers: [
+      { src: 'brown', filter: { type: 'lp', freq: [[0, 180], [1.2, 260], [1.7, 140]] }, amp: [[0, 0], [0.6, 1], [1.5, 0.8], [2.6, 0]], gain: 0, width: 0.4 },
+      { src: 'square', freq: [[0, 38], [1.0, 52], [1.6, 34]], filter: { type: 'lp', freq: 220 }, amp: [[0, 0], [0.5, 0.8], [1.6, 0.6], [2.6, 0]], gain: -8 },
+      { at: 1.15, src: 'sine', freq: [[0, 2300], [0.4, 2150]], vibrato: { rate: 18, depth: 0.4 }, amp: [[0, 0], [0.05, 0.5], [0.35, 0.3], [0.45, 0]], gain: -16 },
+      { at: 1.75, src: 'pink', filter: { type: 'hp', freq: [[0, 1800], [0.8, 3500]] }, amp: [[0, 0], [0.03, 1], [0.35, 0.6], [0.85, 0]], gain: -3, width: 0.8 },
+    ],
+    fx: [{ type: 'reverb', size: 0.6, decay: 0.8, mix: 0.12 }],
+    normalize: -2, seed: 5,
+  },
+  // バスが行ってしまう：うなりが上がって、遠ざかる
+  sfx_busgo: {
+    layers: [
+      { src: 'brown', filter: { type: 'lp', freq: [[0, 150], [1.0, 320], [2.4, 200]] }, amp: [[0, 0], [0.3, 1], [1.2, 0.9], [2.6, 0]], pan: [[0, 0], [2.6, 0.9]], gain: 0, width: 0.4 },
+      { src: 'square', freq: [[0, 34], [1.3, 70], [2.6, 60]], filter: { type: 'lp', freq: 260 }, amp: [[0, 0], [0.3, 0.8], [1.4, 0.7], [2.6, 0]], pan: [[0, 0], [2.6, 0.9]], gain: -8 },
+    ],
+    fx: [{ type: 'reverb', size: 0.7, decay: 1.0, mix: 0.15 }],
+    normalize: -3, seed: 6,
+  },
+  // ガジッ（歯でかむ）
+  sfx_bite: {
+    layers: [
+      { src: 'crackle', density: 900, grain: 0.002, filter: { type: 'bp', freq: 2600, q: 0.9 }, amp: { a: 0.002, d: 0.13 }, gain: 0, width: 0.3 },
+      { src: 'noise', filter: { type: 'bp', freq: 1200, q: 1.2 }, amp: { a: 0.001, d: 0.06 }, gain: -6 },
+      { src: 'sine', freq: [[0, 190], [0.08, 90]], amp: { a: 0.001, d: 0.09 }, gain: -6 },
+    ],
+    normalize: -3, seed: 7,
+  },
+  // くるくる（イヤホンを回して、ねじれを戻す）
+  sfx_spin: {
+    layers: [
+      { src: 'tri', freq: [[0, 700], [1.0, 1300]], vibrato: { rate: 9, depth: 3 }, amp: [[0, 0], [0.06, 0.8], [0.8, 0.6], [1.1, 0]], gain: -8 },
+      { src: 'pink', filter: { type: 'bp', freq: [[0, 1400], [1.0, 3200]], q: 2 }, amp: [[0, 0], [0.05, 1], [0.9, 0.7], [1.1, 0]], pan: [[0, -0.6], [0.14, 0.6], [0.28, -0.6], [0.42, 0.6], [0.56, -0.6], [0.7, 0.6], [0.84, -0.6], [1.0, 0.6]], gain: -4, width: 0.3 },
+    ],
+    normalize: -4, seed: 8,
+  },
+  // カギのチャリン
+  sfx_keys: {
+    layers: [0, 0.07, 0.15, 0.24, 0.31].map((at, k) => ({
+      at, src: 'modal', freq: 2900 + k * 430, modes: [[1, 0.25, 1], [2.32, 0.18, 0.6], [3.71, 0.12, 0.4], [5.43, 0.08, 0.25]],
+      amp: { a: 0.001, d: 0.3 }, hp: 1500, gain: -4 - k * 1.5, pan: (k % 2 ? 0.3 : -0.3),
+    })),
+    fx: [{ type: 'reverb', size: 0.3, decay: 0.5, mix: 0.15 }],
+    normalize: -3, seed: 9,
+  },
+  // ── 挑戦状・図鑑・解く側 ──
+  sfx_win: { preset: 'pafu' },
+  sfx_lose: { preset: 'zuko' },
+  sfx_unlock: { preset: 'hirameki' },
+  sfx_loose: { preset: 'pirorin' },
 };
 
 const manifest = {};

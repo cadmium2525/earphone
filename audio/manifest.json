@@ -128,5 +128,35 @@
  },
  "sfx_sparkle": {
   "file": "sfx_sparkle.mp3"
+ },
+ "sfx_meow": {
+  "file": "sfx_meow.mp3"
+ },
+ "sfx_bus": {
+  "file": "sfx_bus.mp3"
+ },
+ "sfx_busgo": {
+  "file": "sfx_busgo.mp3"
+ },
+ "sfx_bite": {
+  "file": "sfx_bite.mp3"
+ },
+ "sfx_spin": {
+  "file": "sfx_spin.mp3"
+ },
+ "sfx_keys": {
+  "file": "sfx_keys.mp3"
+ },
+ "sfx_win": {
+  "file": "sfx_win.mp3"
+ },
+ "sfx_lose": {
+  "file": "sfx_lose.mp3"
+ },
+ "sfx_unlock": {
+  "file": "sfx_unlock.mp3"
+ },
+ "sfx_loose": {
+  "file": "sfx_loose.mp3"
  }
 }

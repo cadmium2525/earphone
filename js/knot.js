@@ -6,6 +6,7 @@
  *   その輪の「結び目の行列式」（Fox の 3 彩色行列の小行列式）を計算する。
  *   ほどけている（端を引っぱればするっと抜ける）なら 1、ひと結び（三つ葉結び）なら 3、8 の字結びなら 5 …。
  *   見た目がどれだけぐちゃぐちゃでも、本当に結ばれていなければ 1 になる。
+ * ・カギ：キーリングの輪をくぐっている回数
  * ・解くのにかかる時間：上の数値から計算する（これがスコア）
  */
 
@@ -177,7 +178,8 @@ export function analyzeCable(cable) {
   const knotValue = paths.reduce((s, pa) => s + log3(pa.det), 0) / 2;
   const knots = Math.round(knotValue);
 
-  return { paths, crossings, lr, rg, compact, knotValue, knots, height: cy };
+  const ring = cable.ringThreads ? cable.ringThreads() : 0;
+  return { paths, crossings, lr, rg, compact, knotValue, knots, height: cy, ring };
 }
 
 /**
@@ -185,9 +187,12 @@ export function analyzeCable(cable) {
  * 見た目のぐちゃぐちゃ（交差・LとRのねじれ・まとまり）だけでも時間がかかり、本物の結び目でぐっと伸びる。
  */
 export function untangleSeconds(a) {
-  const base = 5 + 1.0 * a.crossings + 1.5 * a.lr + 45 * a.knotValue;
+  const base = 5 + 1.0 * a.crossings + 1.5 * a.lr + 45 * a.knotValue + RING_SEC * Math.min(6, a.ring || 0);
   return Math.round(base * (1 + 0.5 * a.compact) * 10) / 10;
 }
+
+/** キーリングの輪を 1 回くぐるごとに増える秒数 */
+export const RING_SEC = 18;
 
 /** いらいら段階（表情・行動）。秒で区切る */
 export const STAGES = [
@@ -224,11 +229,49 @@ export function rankOf(sec) {
   return r;
 }
 
+/** 技の一覧（図鑑用。順番も図鑑の並び） */
+export const TECHNIQUES = [
+  { id: 'knot', name: '本結び', desc: '本物の結び目を作った' },
+  { id: 'multi', name: '多重結び', desc: '結び目を3つ以上' },
+  { id: 'craft', name: '手しごと', desc: 'ふらずに結んだ' },
+  { id: 'luck', name: '運まかせ', desc: 'ふるだけで結べた' },
+  { id: 'spaghetti', name: 'スパゲッティ', desc: '交差35以上' },
+  { id: 'twist', name: 'LRねじねじ', desc: 'LとRが6回以上交差' },
+  { id: 'ball', name: '毛玉', desc: 'ぎゅっと丸めた' },
+  { id: 'stir', name: 'かきまぜ名人', desc: 'かきまぜ6回以上' },
+  { id: 'keys', name: 'カギどおし', desc: 'キーリングにくぐらせた' },
+  { id: 'keys3', name: 'カギぐるぐる', desc: 'キーリングに3回以上くぐらせた' },
+  { id: 'kind', name: 'やさしい世界', desc: 'ほぼ からめなかった' },
+];
+
+/** 図鑑に載せる結び目（行列式 → 名前）。謎・混沌はまとめて 1 つ */
+export const KNOT_DEX = [
+  { id: '3', name: '三つ葉結び', desc: 'いちばん基本の結び目。行列式 3' },
+  { id: '5', name: '8の字結び', desc: '数字の8みたいな結び目。行列式 5' },
+  { id: '7', name: '五角結び', desc: '交差5つの結び目。行列式 7' },
+  { id: '9', name: 'こま結び級', desc: '結び目2つぶん。行列式 9' },
+  { id: '11', name: '六交差結び', desc: '交差6つの結び目。行列式 11・13' },
+  { id: '15', name: 'W三つ葉&8の字', desc: '三つ葉と8の字がいっしょに。行列式 15' },
+  { id: '25', name: 'W8の字', desc: '8の字がふたつ。行列式 25' },
+  { id: '27', name: 'トリプル三つ葉', desc: '三つ葉がみっつ。行列式 27' },
+  { id: 'mystery', name: '謎の結び目', desc: '名前のない結び目。行列式 100 未満' },
+  { id: 'chaos', name: '混沌の結び目', desc: '行列式 100 以上。もはや何もわからない' },
+];
+
+/** 行列式 → 図鑑の番号 */
+export function knotDexId(d) {
+  if (d <= 1) return null;
+  if (d === 13) return '11';
+  if (KNOT_NAMES[d]) return String(d);
+  return d < 100 ? 'mystery' : 'chaos';
+}
+
 /** 達成した「技」 */
 export function techniques(a, stats) {
   const out = [];
   const names = [];
-  for (const pa of a.paths) { const nm = knotName(pa.det); if (nm) names.push(nm); }
+  const dex = [];
+  for (const pa of a.paths) { const nm = knotName(pa.det); if (nm) { names.push(nm); dex.push(knotDexId(pa.det)); } }
   if (a.knots >= 3) out.push({ id: 'multi', name: '多重結び', desc: '結び目を3つ以上' });
   else if (a.knots >= 1) out.push({ id: 'knot', name: '本結び', desc: '本物の結び目を作った' });
   if (a.knots >= 1 && stats.shakes === 0) out.push({ id: 'craft', name: '手しごと', desc: 'ふらずに結んだ' });
@@ -237,6 +280,8 @@ export function techniques(a, stats) {
   if (a.lr >= 6) out.push({ id: 'twist', name: 'LRねじねじ', desc: 'LとRが6回以上交差' });
   if (a.compact >= 0.75) out.push({ id: 'ball', name: '毛玉', desc: 'ぎゅっと丸めた' });
   if (stats.stirs >= 6) out.push({ id: 'stir', name: 'かきまぜ名人', desc: 'かきまぜ6回以上' });
-  if (a.crossings <= 3 && a.knots === 0) out.push({ id: 'kind', name: 'やさしい世界', desc: 'ほぼ からめなかった' });
-  return { list: out, knotNames: [...new Set(names)] };
+  if (a.ring >= 3) out.push({ id: 'keys3', name: 'カギぐるぐる', desc: 'キーリングに3回以上くぐらせた' });
+  else if (a.ring >= 1) out.push({ id: 'keys', name: 'カギどおし', desc: 'キーリングにくぐらせた' });
+  if (a.crossings <= 3 && a.knots === 0 && !a.ring) out.push({ id: 'kind', name: 'やさしい世界', desc: 'ほぼ からめなかった' });
+  return { list: out, knotNames: [...new Set(names)], knotIds: [...new Set(dex)] };
 }

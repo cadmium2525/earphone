@@ -3,12 +3,13 @@
  * ゲームバランスの確認：いろいろな「からませ方」をロボットに 20 秒やらせて、
  * 結び目ができる割合・交差の数・解くのにかかる時間の平均を出す。
  *
- *   node tools/balance.mjs [回数]
+ *   node tools/balance.mjs [回数] [イヤホンの種類]
  */
-import { Cable } from '../js/rope.js';
+import { Cable, KEYRING } from '../js/rope.js';
 import { analyzeCable, untangleSeconds } from '../js/knot.js';
 
 const N = Number(process.argv[2] || 20);
+const TYPE = process.argv[3] || 'std';
 let seed = 5;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const FPS = 60, LIMIT = 20 * FPS;
@@ -75,6 +76,13 @@ function stirFor(c, frames) {
 
 const ends = (c) => [c.jack, c.budL, c.budR];
 
+// 端をつまんで、カギの輪の前 → 輪の向こう → 手前へ、をくり返す
+function threadRing(c, i) {
+  const K = KEYRING;
+  const front = [K.c[0] + (rnd() - 0.5) * 1.2, K.c[2] + 2.2], back = [K.c[0] + (rnd() - 0.5) * 1.2, K.c[2] - 0.55];
+  return drag(c, i, 'weave', [[K.c[0] - 3, K.c[2] + 3], front, back, [K.c[0] + 2.3, K.c[2] - 0.4], [K.c[0] + 1, K.c[2] + 3.5]]);
+}
+
 const STRATEGIES = {
   // 何もしない
   nothing: (c) => { for (let f = 0; f < LIMIT; f++) c.step(1 / FPS); },
@@ -86,6 +94,12 @@ const STRATEGIES = {
   scribble: (c) => { let f = 0; while (f < LIMIT) f += scribble(c, Math.floor(rnd() * c.n), 120) + 6; },
   // 端（イヤホン・ジャック）をつまんで、ぐちゃぐちゃに動かす
   ends: (c) => { let f = 0; while (f < LIMIT) f += scribble(c, ends(c)[Math.floor(rnd() * 3)], 150) + 6; },
+  // 端をカギの輪にくぐらせてから、ぐちゃぐちゃ
+  keys: (c) => {
+    let f = 0;
+    for (let k = 0; k < 2; k++) f += threadRing(c, ends(c)[Math.floor(rnd() * 3)]);
+    while (f < LIMIT) f += scribble(c, ends(c)[Math.floor(rnd() * 3)], 150) + 6;
+  },
   // ぜんぶまぜる（ふる・かきまぜ・端をぐちゃぐちゃ）
   mix: (c) => {
     let f = 0;
@@ -99,16 +113,16 @@ const STRATEGIES = {
 };
 
 for (const [name, run] of Object.entries(STRATEGIES)) {
-  let knotted = 0, T = 0, C = 0, max = 0, LR = 0, K = 0, CP = 0;
+  let knotted = 0, T = 0, C = 0, max = 0, LR = 0, K = 0, CP = 0, RG = 0;
   for (let t = 0; t < N; t++) {
-    const c = new Cable();
+    const c = new Cable({ type: TYPE });
     c.rnd = rnd;
     run(c);
     for (let f = 0; f < 60; f++) c.step(1 / FPS);
     const a = analyzeCable(c);
     const s = untangleSeconds(a);
     if (a.knots >= 1) knotted++;
-    T += s; C += a.crossings; max = Math.max(max, s); LR += a.lr; K += a.knotValue; CP += a.compact;
+    T += s; C += a.crossings; max = Math.max(max, s); LR += a.lr; K += a.knotValue; CP += a.compact; RG += a.ring;
   }
-  console.log(`${name.padEnd(8)} 結び目あり ${String(knotted).padStart(2)}/${N}  交差 ${(C / N).toFixed(1).padStart(5)}  LR ${(LR / N).toFixed(1).padStart(4)}  結び ${(K / N).toFixed(2)}  まとまり ${(CP / N).toFixed(2)}  平均 ${(T / N).toFixed(1).padStart(5)}秒  最長 ${max.toFixed(1)}秒`);
+  console.log(`${name.padEnd(8)} 結び目あり ${String(knotted).padStart(2)}/${N}  交差 ${(C / N).toFixed(1).padStart(5)}  LR ${(LR / N).toFixed(1).padStart(4)}  結び ${(K / N).toFixed(2)}  カギ ${(RG / N).toFixed(1)}  まとまり ${(CP / N).toFixed(2)}  平均 ${(T / N).toFixed(1).padStart(5)}秒  最長 ${max.toFixed(1)}秒`);
 }

@@ -1,9 +1,10 @@
 /*
  * カバンの中：プレイヤーがイヤホンをからませる場面。
  *   ケーブルをつまむ（越えるたびに上・下を交互に通す）／すきまをこする（かきまぜ）／カバンをふる
+ * 解く側（mode = 'untangle'）では、つまむと持ち上げて引っぱる（ほかのケーブルの上を通る）。
  */
 import * as THREE from '../lib/three.module.min.js';
-import { Cable, BAG, R } from './rope.js';
+import { Cable, BAG, R, KEYRING } from './rope.js';
 import { CableMesh } from './cableMesh.js';
 import { analyzeCable } from './knot.js';
 
@@ -21,6 +22,53 @@ function fabric(base, dark, w = 512) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 8;
   return t;
+}
+
+/** キーリング（壁にもたれた輪）と、床のカギ 2 本 */
+function makeKeyring() {
+  const K = KEYRING;
+  const g = new THREE.Group();
+  const silver = new THREE.MeshStandardMaterial({ color: '#cfd5dd', roughness: 0.28, metalness: 0.55 });
+  const brass = new THREE.MeshStandardMaterial({ color: '#e0b24f', roughness: 0.32, metalness: 0.5 });
+  const shadowy = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
+  const ring = shadowy(new THREE.Mesh(new THREE.TorusGeometry(K.r, K.tube, 10, 56), silver));
+  ring.position.set(...K.c);
+  ring.rotation.x = -K.tilt;
+  g.add(ring);
+  // カギ：輪の下から、床の上へ
+  K.keys.forEach((key, idx) => {
+    const m = idx === 0 ? brass : silver;
+    const a = new THREE.Vector3(...key.a), b = new THREE.Vector3(...key.b);
+    const dir = b.clone().sub(a);
+    const len = dir.length();
+    const k = new THREE.Group();
+    // 持ち手（穴の開いた丸）
+    const bow = shadowy(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.13, 24), m));
+    k.add(bow);
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.15, 12), new THREE.MeshBasicMaterial({ color: '#1c2540' }));
+    hole.position.x = -0.18;
+    k.add(hole);
+    // 刃
+    const blade = shadowy(new THREE.Mesh(new THREE.BoxGeometry(len - 0.2, 0.09, 0.26), m));
+    blade.position.x = 0.2 + (len - 0.2) / 2;
+    k.add(blade);
+    for (let t = 0; t < 4; t++) {
+      const tooth = shadowy(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.16), m));
+      tooth.position.set(len * 0.55 + t * 0.2, 0, 0.18 + (t % 2) * 0.05);
+      k.add(tooth);
+    }
+    k.position.copy(a);
+    k.position.y = 0.09;
+    k.rotation.y = -Math.atan2(dir.z, dir.x);
+    g.add(k);
+    // 輪とカギをつなぐ小さな輪
+    const link = shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 6, 16), silver));
+    const top = new THREE.Vector3(...K.bottom);
+    link.position.copy(top.clone().lerp(a, 0.55));
+    link.lookAt(top);
+    g.add(link);
+  });
+  return g;
 }
 
 function receiptTex() {
@@ -48,6 +96,7 @@ export class BagScene {
     this.scene.add(this.cableMesh.group);
     this.build();
     this.pointer = null;     // { id, x, y }
+    this.mode = 'tangle';    // 'tangle'（からませる）| 'untangle'（解く）
     this.hover = -1;
     this.active = false;     // 操作できるか
     this.shakeT = 0;
@@ -107,7 +156,7 @@ export class BagScene {
     // 床の小物（当たり判定なし）
     const rc = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 4.4), new THREE.MeshStandardMaterial({ map: receiptTex(), roughness: 0.9 }));
     rc.rotation.set(-Math.PI / 2, 0, 0.5);
-    rc.position.set(6.5, 0.02, -4.2);
+    rc.position.set(-2.8, 0.02, -5.4);
     rc.receiveShadow = true;
     s.add(rc);
     const wrapper = new THREE.Mesh(new THREE.CircleGeometry(0.8, 6), new THREE.MeshStandardMaterial({ color: '#ff7aa8', roughness: 0.4, metalness: 0.3 }));
@@ -119,6 +168,10 @@ export class BagScene {
       crumb.position.set((Math.random() - 0.5) * W * 0.9, 0.03, (Math.random() - 0.5) * D * 0.9);
       s.add(crumb);
     }
+
+    // キーリングとカギ（rope.js の KEYRING と同じ位置・大きさ）
+    this.keyring = makeKeyring();
+    s.add(this.keyring);
 
     // 光
     s.add(new THREE.HemisphereLight('#c9d6ff', '#1a2040', 1.1));
@@ -154,9 +207,10 @@ export class BagScene {
     s.add(this.spoon);
   }
 
-  reset() {
-    this.cable = new Cable();
-    this.cable.translate(0, 0, 0);
+  /** type: イヤホンの種類、ring: キーリングを置くか */
+  reset({ type = 'std', ring = true } = {}) {
+    this.cable = new Cable({ type, ring });
+    this.keyring.visible = ring;
     this.scene.remove(this.cableMesh.group);
     this.cableMesh = new CableMesh(this.cable);
     this.scene.add(this.cableMesh.group);
@@ -168,6 +222,12 @@ export class BagScene {
     this.ring.visible = false;
     this.spoon.visible = false;
     this.cable.spoon = null;
+    this.setMode('tangle');
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    this.cable.calm = mode === 'untangle';
   }
 
   /** 上から落ちてくる（カバンに入れた直後） */
@@ -218,8 +278,9 @@ export class BagScene {
   pointerDown(e) {
     if (!this.active || this.pointer) return;
     this.lastPointerType = e.pointerType;
-    // ケーブルの近くならつまむ。何もないところなら、かきまぜ
+    // ケーブルの近くならつまむ。何もないところなら、かきまぜ（解く側では何もしない）
     const i = this.pick(e.x, e.y);
+    if (i < 0 && this.mode === 'untangle') return;
     const mode = i < 0 ? 'stir' : 'grab';
     this.pointer = { id: e.pointerId, x: e.x, y: e.y, mode, lx: e.x, ly: e.y, t: performance.now() };
     if (mode === 'stir') {
@@ -232,7 +293,8 @@ export class BagScene {
       this.sound?.sfx('sfx_stir', { gain: 0.5 });
       return;
     }
-    this.cable.grab(i, 'weave');
+    // からませる：越えるたびに上・下を交互に。解く：持ち上げて、ほかの上を通す
+    this.cable.grab(i, this.mode === 'untangle' ? 'over' : 'weave');
     this.lastFlips = this.cable.weaveFlips;
     this.stats.drags++;
     const p = this.cable.pos(i);
@@ -269,7 +331,8 @@ export class BagScene {
   shake() {
     if (!this.active || this.shakeT > 0) return false;
     this.shakeT = 0.4;
-    this.cable.shake(1);
+    // 解く側では、軽くゆするだけ（もみくちゃにはならない）
+    this.cable.shake(this.mode === 'untangle' ? 0.55 : 1);
     this.stats.shakes++;
     this.camShake = 1;
     this.sound?.sfx('sfx_shake', { gain: 0.8, rate: 0.9 + Math.random() * 0.2 });
@@ -287,6 +350,11 @@ export class BagScene {
       const gp = c.pos(c.grabbed);
       const want = c.dragHeight(gp[0], gp[2]);
       if (c.grabMode === 'under') { y = want; this.pileY = gp[1]; }
+      else if (this.mode === 'untangle') {
+        // 解く側：山より少し高く持ち上げて引っぱる
+        this.pileY += (Math.max(want, 2.2) - this.pileY) * Math.min(1, dt * 10);
+        y = this.pileY;
+      }
       else {
         this.pileY += (want - this.pileY) * Math.min(1, dt * 10);
         y = this.pileY;

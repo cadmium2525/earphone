@@ -1,14 +1,20 @@
 /*
  * ケーブルの見た目：粒子の位置からなめらかなチューブを毎フレーム組み直す。
  * イヤホン本体（L・R）、分岐、ジャックも付ける。
+ * イヤホンの種類で、色・布の編み目・平たいケーブル（きしめん）・カールコードを描き分ける。
  */
 import * as THREE from '../lib/three.module.min.js';
+import { earphone } from './earphones.js';
 
 const RADIAL = 8;
-const SUB = 3;
+const UP = [0, 1, 0];
 
 class Tube {
-  constructor(count, radius, material) {
+  /** shape: { flat, curl } */
+  constructor(count, radius, material, shape = {}) {
+    const SUB = shape.curl ? 18 : 3;
+    this.SUB = SUB;
+    this.shape = shape;
     this.count = count;                    // 元の点の数
     this.m = (count - 1) * SUB + 1;        // なめらかにした点の数
     this.radius = radius;
@@ -20,7 +26,7 @@ class Tube {
     const idx = [];
     for (let i = 0; i < this.m; i++) {
       for (let j = 0; j <= RADIAL; j++) {
-        uv[(i * (RADIAL + 1) + j) * 2] = i / (this.m - 1);
+        uv[(i * (RADIAL + 1) + j) * 2] = i / SUB;   // ケーブルの長さ 1 で 1（布の編み目の向きをそろえる）
         uv[(i * (RADIAL + 1) + j) * 2 + 1] = j / RADIAL;
         if (i < this.m - 1 && j < RADIAL) {
           const a = i * (RADIAL + 1) + j, b = a + RADIAL + 1;
@@ -38,12 +44,13 @@ class Tube {
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
     this.pts = new Float32Array(this.m * 3);
-    this.prevN = [1, 0, 0];
+    this.helix = shape.curl ? new Float32Array(this.m * 3) : null;
+    this.prevN = [[1, 0, 0], [1, 0, 0]];   // 前のフレームの枠（中心線用・らせん用）
   }
 
   /** src: 粒子の位置の配列、ids: 使う粒子の番号 */
   update(src, ids) {
-    const { pts, m } = this;
+    const { pts, m, SUB } = this;
     const n = ids.length;
     const P = (k) => { k = Math.max(0, Math.min(n - 1, k)); const o = ids[k] * 3; return [src[o], src[o + 1], src[o + 2]]; };
     // Catmull-Rom で補間
@@ -61,14 +68,39 @@ class Tube {
     const last = P(n - 1);
     pts[w * 3] = last[0]; pts[w * 3 + 1] = last[1]; pts[w * 3 + 2] = last[2];
 
-    // 平行移動の枠でリングを作る
-    let nx = this.prevN[0], ny = this.prevN[1], nz = this.prevN[2];
-    const r = this.radius;
+    if (this.helix) {
+      // カールコード：中心線のまわりをらせんに回る細い線
+      const H = this.helix, coil = this.radius * 1.15, perTurn = 6;
+      this.frames(pts, (i, cx, cy, cz, nx, ny, nz, bx, by, bz) => {
+        const a = (i / perTurn) * Math.PI * 2, c = Math.cos(a) * coil, s = Math.sin(a) * coil;
+        H[i * 3] = cx + nx * c + bx * s; H[i * 3 + 1] = cy + ny * c + by * s; H[i * 3 + 2] = cz + nz * c + bz * s;
+      }, false, 0);
+      this.rings(H, this.radius * 0.42, this.radius * 0.42, false, 1);
+    } else if (this.shape.flat) this.rings(pts, this.radius * 1.6, this.radius * 0.42, true);
+    else this.rings(pts, this.radius, this.radius, false);
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.normal.needsUpdate = true;
+  }
+
+  /** 平行移動の枠（接線に直交する N・B）を順に渡す。flat なら N をできるだけ水平にする */
+  frames(pts, fn, flat = false, slot = 0) {
+    const m = this.m, pn = this.prevN[slot];
+    let nx = pn[0], ny = pn[1], nz = pn[2];
     for (let i = 0; i < m; i++) {
       const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1);
       let tx = pts[b * 3] - pts[a * 3], ty = pts[b * 3 + 1] - pts[a * 3 + 1], tz = pts[b * 3 + 2] - pts[a * 3 + 2];
       const tl = Math.hypot(tx, ty, tz) || 1;
       tx /= tl; ty /= tl; tz /= tl;
+      if (flat) {
+        // 平たいケーブル：幅の向き = 接線 × 上（寝かせて置いたリボン）
+        const hx = ty * UP[2] - tz * UP[1], hy = tz * UP[0] - tx * UP[2], hz = tx * UP[1] - ty * UP[0];
+        const hl = Math.hypot(hx, hy, hz);
+        if (hl > 0.25) {
+          let fx = hx / hl, fy = hy / hl, fz = hz / hl;
+          if (fx * nx + fy * ny + fz * nz < 0) { fx = -fx; fy = -fy; fz = -fz; }
+          nx = fx; ny = fy; nz = fz;
+        }
+      }
       // 法線を接線に直交させる
       let d = nx * tx + ny * ty + nz * tz;
       nx -= d * tx; ny -= d * ty; nz -= d * tz;
@@ -80,19 +112,26 @@ class Tube {
         nl = Math.hypot(nx, ny, nz);
       }
       nx /= nl; ny /= nl; nz /= nl;
-      if (i === 0) this.prevN = [nx, ny, nz];
+      if (i === 0 && !flat) this.prevN[slot] = [nx, ny, nz];
       const bx = ty * nz - tz * ny, by = tz * nx - tx * nz, bz = tx * ny - ty * nx;
-      const cx = pts[i * 3], cy = pts[i * 3 + 1], cz = pts[i * 3 + 2];
+      fn(i, pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], nx, ny, nz, bx, by, bz);
+    }
+  }
+
+  /** 断面（楕円：N 向きに ra、B 向きに rb）のリングを並べる */
+  rings(pts, ra, rb, flat, slot = 0) {
+    this.frames(pts, (i, cx, cy, cz, nx, ny, nz, bx, by, bz) => {
       for (let j = 0; j <= RADIAL; j++) {
         const ang = (j / RADIAL) * Math.PI * 2, c = Math.cos(ang), s = Math.sin(ang);
-        const ox = nx * c + bx * s, oy = ny * c + by * s, oz = nz * c + bz * s;
+        const ox = nx * c * ra + bx * s * rb, oy = ny * c * ra + by * s * rb, oz = nz * c * ra + bz * s * rb;
+        let mx = nx * c / ra + bx * s / rb, my = ny * c / ra + by * s / rb, mz = nz * c / ra + bz * s / rb;
+        const ml = Math.hypot(mx, my, mz) || 1;
+        mx /= ml; my /= ml; mz /= ml;
         const v = (i * (RADIAL + 1) + j) * 3;
-        this.pos[v] = cx + ox * r; this.pos[v + 1] = cy + oy * r; this.pos[v + 2] = cz + oz * r;
-        this.nor[v] = ox; this.nor[v + 1] = oy; this.nor[v + 2] = oz;
+        this.pos[v] = cx + ox; this.pos[v + 1] = cy + oy; this.pos[v + 2] = cz + oz;
+        this.nor[v] = mx; this.nor[v + 1] = my; this.nor[v + 2] = mz;
       }
-    }
-    this.geo.attributes.position.needsUpdate = true;
-    this.geo.attributes.normal.needsUpdate = true;
+    }, flat, slot);
   }
 }
 
@@ -111,20 +150,61 @@ function lettering(text, color) {
   return t;
 }
 
+/** 布の編み目（ななめの 2 方向の糸） */
+function weaveTexture(base, dark) {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = dark; g.lineWidth = 5;
+  for (let k = -64; k < 128; k += 16) {
+    g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 64, 64); g.stroke();
+  }
+  g.globalAlpha = 0.45;
+  for (let k = -64; k < 128; k += 16) {
+    g.beginPath(); g.moveTo(k + 64, 0); g.lineTo(k, 64); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 1);
+  t.anisotropy = 4;
+  return t;
+}
+
+/** イヤホンの種類の見た目（色・材質）。character.js の着けているイヤホンにも使う */
+export function lookOf(type) {
+  const L = earphone(type).look;
+  return { color: L.color, roughness: L.roughness ?? 0.38, metalness: L.metalness ?? 0, bud: L.bud ?? L.color, ...L };
+}
+
 export class CableMesh {
-  constructor(cable, { radius = 0.13, color = 0xf7f7f4, highlight = false } = {}) {
+  /** type: イヤホンの種類（cable.type があればそれ） */
+  constructor(cable, { radius = 0.13, type } = {}) {
     this.cable = cable;
     this.group = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.0 });
+    const look = lookOf(type ?? cable.type ?? 'std');
+    this.look = look;
+    radius *= look.thick ?? 1;
+    const color = look.color;
+    const mat = new THREE.MeshStandardMaterial({
+      color: look.weave ? '#ffffff' : color, roughness: look.roughness, metalness: look.metalness,
+      map: look.weave ? weaveTexture(color, look.weave) : null,
+      emissive: look.metalness > 0.5 ? '#3a2a00' : '#000000',
+    });
     this.mat = mat;
+    const shape = { flat: !!look.flat, curl: !!look.curl };
     this.tubes = [
-      { tube: new Tube(cable.mainIdx.length, radius, mat), ids: cable.mainIdx },
-      { tube: new Tube(cable.lIdx.length, radius * 0.92, mat), ids: cable.lIdx },
-      { tube: new Tube(cable.rIdx.length, radius * 0.92, mat), ids: cable.rIdx },
+      { tube: new Tube(cable.mainIdx.length, radius, mat, shape), ids: cable.mainIdx },
+      { tube: new Tube(cable.lIdx.length, radius * 0.92, mat, shape), ids: cable.lIdx },
+      { tube: new Tube(cable.rIdx.length, radius * 0.92, mat, shape), ids: cable.rIdx },
     ];
     for (const t of this.tubes) this.group.add(t.tube.mesh);
 
-    const white = new THREE.MeshStandardMaterial({ color, roughness: 0.3 });
+    const white = new THREE.MeshStandardMaterial({
+      color: look.bud, roughness: Math.min(0.5, look.roughness), metalness: look.metalness,
+      emissive: look.metalness > 0.5 ? '#3a2a00' : '#000000',
+    });
     const grille = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.6, metalness: 0.3 });
     const metal = new THREE.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.18, metalness: 1.0 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5 });

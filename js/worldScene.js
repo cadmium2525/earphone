@@ -4,11 +4,52 @@
  */
 import * as THREE from '../lib/three.module.min.js';
 import { Character } from './character.js';
-import { CableMesh } from './cableMesh.js';
+import { CableMesh, lookOf } from './cableMesh.js';
 import { stageAt, GIVEUP } from './knot.js';
 
 // 段階ごとのイライラの強さ（限界突破は「限界」と同じ動きで、もっと近く・もっと赤く）
 const LEVEL = { calm: 0, huh: 1, meh: 2, angry: 3, furious: 4, rage: 5, beyond: 5 };
+
+/**
+ * 解いている途中のハプニング。記録（解くのにかかる時間）がそこまで届いたときだけ起きる。
+ * at: 時計が何秒のときか、clock: ハプニングの間に進む時計の秒数、real: 実際の長さ（だいたい）
+ */
+export const HAPPENINGS = [
+  { id: 'search', name: 'スマホで検索', desc: '「イヤホン 絡まる 解き方」で調べた', at: 50, clock: 8, real: 4.2 },
+  { id: 'cat', name: 'ネコ乱入', desc: 'ネコがじゃれてきた', at: 95, clock: 15, real: 5.4 },
+  { id: 'bus', name: 'バス見送り', desc: '乗るはずのバスが行ってしまった', at: 160, clock: 25, real: 6.6 },
+  { id: 'passerby', name: '通りすがりに頼む', desc: '知らない人に解いてもらおうとした（ワイヤレス派だった）', at: 215, clock: 12, real: 6.8 },
+  { id: 'bite', name: 'ガジガジ', desc: '歯で噛みはじめた', at: 265, clock: 10, real: 3.4 },
+  { id: 'wireless', name: 'ワイヤレス購入', desc: 'あきらめて、ワイヤレスイヤホンを買った', at: null },
+];
+
+/** 記録 T のときに起きるハプニング（あとのハプニングのぶんも時計が進むので、後ろから選ぶ） */
+export function plannedHappenings(T) {
+  const out = [];
+  let later = 0;
+  for (let k = HAPPENINGS.length - 1; k >= 0; k--) {
+    const h = HAPPENINGS[k];
+    if (h.at == null) continue;
+    if (h.at + h.clock + later + 8 <= T) { out.unshift(h); later += h.clock; }
+  }
+  return out;
+}
+
+/** 結び目の種類・からまり方を見たときのひとこと（多いときは前から 3 つ） */
+export function remarksFor(a, techs) {
+  const names = techs.knotNames;
+  const out = [];
+  if (a.ring >= 1) out.push({ text: a.ring >= 3 ? 'カギまで、ぐるぐる巻き…！？' : 'カギまでからまってる！？', keys: true });
+  if (names.some((n) => n.includes('8の字'))) out.push({ text: '8の字…？' });
+  else if (names.includes('三つ葉結び')) out.push({ text: 'ちゃんと結ばれてる…' });
+  if (a.knots >= 3) out.push({ text: '結び目、何個あるの…' });
+  if (names.some((n) => n.startsWith('混沌') || n.startsWith('謎'))) out.push({ text: 'どういう結び方…？' });
+  if (a.lr >= 6) out.push({ text: 'LとRがねじれてる…くるくる…', spin: true });
+  if (a.crossings >= 35) out.push({ text: 'スパゲッティ…？' });
+  if (a.compact >= 0.75) out.push({ text: '毛玉みたい…' });
+  if (a.knots === 0 && a.crossings >= 12) out.push({ text: '見た目ほどじゃない…かも' });
+  return out.slice(0, 3);
+}
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const ease = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t));
@@ -82,6 +123,9 @@ export class World {
     this.timeScale = 1;
     this.waiters = [];
     this.time = 0;
+    this.speaker = null;
+    this.lastSpeech = -9;
+    this.earLook = lookOf('std');
     this.cam = { pos: V(0.4, 2.3, 8.2), look: V(0.2, 1.55, 0) };
     this.camTarget = { pos: this.cam.pos.clone(), look: this.cam.look.clone() };
     this.camSpeed = 3;
@@ -91,6 +135,11 @@ export class World {
     this.sound = null;
     this.held = null;
     this.flying = null;
+    this.follow = null;
+    this.animators = new Set();
+    this.npc = null;
+    this.extra = [];
+    this.happened = [];
     this.mode = 'idle';
     this.char.setFace('neutral');
   }
@@ -178,6 +227,24 @@ export class World {
     const flower = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 });
     for (const [x, z, c] of [[-4.0, 1.5, '#ff8fb1'], [4.2, 1.4, '#ffd166'], [-3.6, 2.2, '#ffffff'], [4.6, 0.6, '#ff8fb1']]) add(new THREE.SphereGeometry(0.1, 8, 6), flower(c), x, 0.75, z);
 
+    // 島のうしろを通る道路（バスが来る）
+    const asphalt = canvasTex(256, 64, (g, w, h) => {
+      g.fillStyle = '#6b6f78'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+      g.fillStyle = '#f4f1e6';
+      for (let x = 8; x < w; x += 64) g.fillRect(x, h / 2 - 2, 32, 4);
+      g.fillRect(0, 3, w, 3); g.fillRect(0, h - 6, w, 3);
+    }, [24, 1]);
+    const road = new THREE.Mesh(new THREE.BoxGeometry(80, 0.5, 2.9), [
+      new THREE.MeshStandardMaterial({ color: '#4a4d55' }), new THREE.MeshStandardMaterial({ color: '#4a4d55' }),
+      new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.95 }), new THREE.MeshStandardMaterial({ color: '#4a4d55' }),
+      new THREE.MeshStandardMaterial({ color: '#4a4d55' }), new THREE.MeshStandardMaterial({ color: '#4a4d55' }),
+    ]);
+    road.position.set(0, -0.23, -5.0);
+    road.receiveShadow = true;
+    s.add(road);
+    this.roadZ = -5.0;
+
     // トートバッグ
     this.bag = new THREE.Group();
     const tote = toteTexture();
@@ -244,13 +311,17 @@ export class World {
       this.bag.rotation.z = Math.sin(this.time * 30) * 0.08 * this.bagWiggle;
     }
     if (this.flying) this.flying(dt);
+    for (const fn of [...this.animators]) fn(dt);
+    if (this.follow) this.follow(dt);
+    if (this.npc) this.npc.update(dt);
     if (this.held) this.updateHeld(dt);
     if (this.tick) this.tick(dt);
   }
 
   render() { this.renderer.render(this.scene, this.camera); }
 
-  speech(text, sec = 2) { this.onSpeech?.(text, sec); }
+  /** who: 話す人（ふだんは主人公。通りすがりの人も話す） */
+  speech(text, sec = 2, who = this.char) { this.speaker = who; this.lastSpeech = this.time; this.onSpeech?.(text, sec); }
   caption(text, sec = 2.5) { this.onCaption?.(text, sec); }
 
   reset() {
@@ -258,6 +329,9 @@ export class World {
     this.timeScale = 1;
     this.tick = null;
     this.flying = null;
+    this.follow = null;
+    this.animators.clear();
+    this.npc = null;
     if (this.held) { this.scene.remove(this.held.group); this.held = null; }
     if (this.bundle) { this.scene.remove(this.bundle); this.bundle = null; }
     if (this.extra) { for (const o of this.extra) o.parent?.remove(o); }
@@ -271,6 +345,15 @@ export class World {
     this.scene.background = this.skyCalm;
     this.camShake = 0;
     this.wornFromHands = false;
+    this.speaker = c;
+    this.happened = [];
+  }
+
+  /** イヤホンの種類（解く場面のケーブル・着けているイヤホンの色） */
+  setEarphone(type) {
+    this.earType = type;
+    this.earLook = lookOf(type);
+    this.char.setEarphoneLook(this.earLook);
   }
 
   // ───────────────────────── 最初の場面 ─────────────────────────
@@ -391,7 +474,7 @@ export class World {
       n, p: Float64Array.from(ball), mainIdx: cable.mainIdx, lIdx: cable.lIdx, rIdx: cable.rIdx,
       budL: cable.budL, budR: cable.budR, jack: cable.jack, split: cable.split,
     };
-    const mesh = new CableMesh(proxy, { radius: 0.17 });
+    const mesh = new CableMesh(proxy, { radius: 0.17, type: this.earType || 'std' });
     mesh.update();
     const group = new THREE.Group();
     const inner = new THREE.Group();
@@ -399,14 +482,281 @@ export class World {
     group.add(inner);
     group.scale.setScalar(0.055);
     this.scene.add(group);
-    this.held = { group, inner, mesh, proxy, ball, neat, p: 0, wobble: 0, attached: true, local: V(0, 0.5, 0.66) };
+    this.held = { group, inner, mesh, proxy, ball, neat, p: 0, wobble: 0, attached: true, local: V(0, 0.5, 0.66), cur: V(0, 0.5, 0.66), spin: 0, spinA: 0, keys: null };
     this.updateHeld(0);
+  }
+
+  /** からまったケーブルにぶら下がるキーリング（輪をくぐっていたとき） */
+  hangKeys() {
+    const h = this.held;
+    if (!h || h.keys) return;
+    const silver = new THREE.MeshStandardMaterial({ color: '#cfd5dd', roughness: 0.28, metalness: 0.55 });
+    const brass = new THREE.MeshStandardMaterial({ color: '#e0b24f', roughness: 0.32, metalness: 0.5 });
+    const pivot = new THREE.Group();
+    pivot.position.set(1.5, -4.6, 2.4);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.16, 8, 32), silver);
+    ring.position.y = -1.9;
+    pivot.add(ring);
+    [[brass, -0.5], [silver, 0.6]].forEach(([m, a]) => {
+      const k = new THREE.Group();
+      const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.22, 20), m);
+      bow.rotation.x = Math.PI / 2;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.4, 0.18), m);
+      blade.position.y = -1.9;
+      k.add(bow, blade);
+      k.position.set(Math.sin(a) * 1.9, -3.8 - 0.5, 0);
+      k.rotation.z = a * 0.6;
+      pivot.add(k);
+    });
+    pivot.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    h.inner.add(pivot);
+    h.keys = pivot;
+  }
+
+  makePhone() {
+    const phone = new THREE.Group();
+    const pb = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.38, 0.03), new THREE.MeshStandardMaterial({ color: '#30343c', roughness: 0.4 }));
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.33), new THREE.MeshStandardMaterial({ color: '#bfe3ff', emissive: '#6fb8ff', emissiveIntensity: 0.8 }));
+    scr.position.z = 0.016;
+    phone.add(pb, scr);
+    this.scene.add(phone);
+    this.extra.push(phone);
+    return phone;
+  }
+
+  /** ネコ（+x 向き） */
+  makeCat() {
+    const fur = new THREE.MeshStandardMaterial({ color: '#f0a55a', roughness: 0.85 });
+    const white = new THREE.MeshStandardMaterial({ color: '#fff7ee', roughness: 0.85 });
+    const dark = new THREE.MeshStandardMaterial({ color: '#2a2020', roughness: 0.5 });
+    const cat = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.36, 6, 14), fur);
+    body.rotation.z = Math.PI / 2;
+    body.position.y = 0.33;
+    cat.add(body);
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), white);
+    belly.scale.set(1.5, 0.8, 1);
+    belly.position.set(0.05, 0.24, 0);
+    cat.add(belly);
+    const head = new THREE.Group();
+    head.position.set(0.36, 0.55, 0);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 14), fur);
+    skull.scale.set(1, 0.92, 1.05);
+    head.add(skull);
+    for (const z of [-0.1, 0.1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.14, 8), fur);
+      ear.position.set(0, 0.19, z);
+      ear.rotation.x = z > 0 ? 0.25 : -0.25;
+      head.add(ear);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), dark);
+      eye.position.set(0.17, 0.04, z * 0.75);
+      head.add(eye);
+    }
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), white);
+    muzzle.position.set(0.17, -0.05, 0);
+    head.add(muzzle);
+    cat.add(head);
+    const legs = [];
+    for (const [x, z] of [[0.2, 0.1], [0.2, -0.1], [-0.2, 0.1], [-0.2, -0.1]]) {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.16, 4, 8), x > 0 ? white : fur);
+      leg.position.set(x, 0.12, z);
+      cat.add(leg);
+      legs.push(leg);
+    }
+    const tailCurve = new THREE.CatmullRomCurve3([V(-0.35, 0.35, 0), V(-0.55, 0.45, 0), V(-0.6, 0.75, 0.05), V(-0.5, 0.9, 0.1)]);
+    const tail = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 16, 0.045, 6), fur);
+    cat.add(tail);
+    cat.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    cat.userData = { head, legs, tail, body };
+    this.scene.add(cat);
+    this.extra.push(cat);
+    return cat;
+  }
+
+  /** 路線バス（+x 向き） */
+  makeBus() {
+    const bus = new THREE.Group();
+    const side = canvasTex(256, 96, (g, w, h) => {
+      g.fillStyle = '#f7f3ea'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#2e7d4f'; g.fillRect(0, h * 0.68, w, h * 0.14);
+      g.fillStyle = '#9fd0ff';
+      for (let x = 12; x < w - 40; x += 38) g.fillRect(x, 10, 30, 30);
+      g.fillStyle = '#5a6270'; g.fillRect(w - 34, 10, 24, h * 0.62);
+      g.fillStyle = '#2e7d4f'; g.font = '700 14px system-ui, sans-serif'; g.fillText('からまり町', 14, h * 0.62);
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(5.4, 2.0, 1.9), [
+      new THREE.MeshStandardMaterial({ color: '#f7f3ea' }), new THREE.MeshStandardMaterial({ color: '#f7f3ea' }),
+      new THREE.MeshStandardMaterial({ color: '#e9e4d8' }), new THREE.MeshStandardMaterial({ color: '#7d8796' }),
+      new THREE.MeshStandardMaterial({ map: side }), new THREE.MeshStandardMaterial({ map: side }),
+    ]);
+    body.position.y = 1.45;
+    bus.add(body);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), new THREE.MeshStandardMaterial({ color: '#9fd0ff', roughness: 0.2 }));
+    front.position.set(2.71, 1.75, 0);
+    front.rotation.y = Math.PI / 2;
+    bus.add(front);
+    const tire = new THREE.MeshStandardMaterial({ color: '#2a2b30', roughness: 0.8 });
+    for (const x of [-1.7, 1.7]) for (const z of [-0.9, 0.9]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16), tire);
+      w.rotation.x = Math.PI / 2;
+      w.position.set(x, 0.42, z);
+      bus.add(w);
+    }
+    bus.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+    bus.position.set(-26, 0, this.roadZ);
+    this.scene.add(bus);
+    this.extra.push(bus);
+    return bus;
+  }
+
+  /** obj を from から to へ dur 秒で動かす（ease: 'in' | 'out' | 'inout'）。onStep(t) も呼ぶ */
+  moveTo(obj, to, dur, ease0 = 'inout', onStep) {
+    const from = obj.position.clone();
+    let t = 0;
+    return new Promise((res) => {
+      const fn = (dt) => {
+        t += dt / dur;
+        const u = Math.min(1, t);
+        const e = ease0 === 'in' ? u * u : ease0 === 'out' ? 1 - (1 - u) * (1 - u) : ease(u);
+        obj.position.lerpVectors(from, to, e);
+        onStep?.(u, dt);
+        if (u >= 1) { this.animators.delete(fn); res(); }
+      };
+      this.animators.add(fn);
+    });
+  }
+
+  // ───────────────────────── ハプニング ─────────────────────────
+  async happening(id) {
+    const c = this.char, snd = this.sound;
+    const h = this.held;
+    if (id === 'search') {
+      const phone = this.makePhone();
+      c.setHands([0.4, 0.4, 0.6], [-0.14, 0.95, 0.62]);
+      c.setHead(0.38, -0.12, 0);
+      c.setFace('meh');
+      this.follow = () => { phone.position.copy(c.handWorld(1)).add(V(0, 0.12, 0.05)); phone.lookAt(this.camera.position); phone.rotateX(-0.5); };
+      snd?.sfx('sfx_click', { gain: 0.5 });
+      snd?.sfx('sfx_click', { gain: 0.5, delay: 0.18 });
+      this.speech('「イヤホン 絡まる 解き方」…', 1.7);
+      await this.wait(1.8);
+      c.setFace('tired');
+      this.speech('…「落ち着いて、端からゆっくり」', 1.6);
+      await this.wait(1.7);
+      this.follow = null;
+      this.scene.remove(phone);
+      c.setFace('meh');
+      this.speech('それができたら…', 0.9);
+      await this.wait(0.7);
+    } else if (id === 'cat') {
+      const cat = this.makeCat();
+      const U = cat.userData;
+      cat.position.set(5.2, 0, 1.7);
+      cat.rotation.y = Math.PI;   // -x 向き
+      const walk = (u, dt) => { const a = this.time * 14; U.legs.forEach((l, k) => { l.rotation.z = Math.sin(a + k * Math.PI / 2) * 0.5; }); cat.position.y = Math.abs(Math.sin(a)) * 0.04; U.tail.rotation.x = Math.sin(this.time * 4) * 0.2; };
+      // 足もとまで見えるように引く
+      this.setCam(V(1.0, 1.75, 6.6), V(0.75, 1.15, 0.4), 1.8);
+      snd?.sfx('sfx_meow', { gain: 0.55 });
+      await this.moveTo(cat, V(1.6, 0, 1.25), 1.1, 'out', walk);
+      U.legs.forEach((l) => { l.rotation.z = 0; });
+      c.setHead(0.42, 0.45, 0);
+      c.setFace('surprised');
+      c.emote('ex', { offset: [0.75, 0.75, 0.2], size: 0.45 });
+      this.speech('ネコ…？', 0.9);
+      await this.wait(0.8);
+      // ぴょん、ぴょん（ケーブルにじゃれる）
+      for (let k = 0; k < 2; k++) {
+        snd?.sfx('sfx_meow', { gain: 0.45, rate: 1.25 });
+        snd?.sfx('sfx_pull', { gain: 0.5, delay: 0.2 });
+        if (h) h.wobble = 2.2;
+        await this.moveTo(cat, V(1.25, 0.95, 1.05), 0.25, 'out', () => { U.head.rotation.z = 0.4; });
+        await this.moveTo(cat, V(1.6, 0, 1.25), 0.3, 'in');
+      }
+      c.setFace('angry');
+      this.speech('ちょっ、やめて！', 1.0);
+      await this.wait(0.5);
+      cat.rotation.y = 0;
+      await this.moveTo(cat, V(6.5, 0, 1.9), 0.8, 'in', walk);
+      this.scene.remove(cat);
+      c.setHead(0.38, 0, 0);
+      c.setFace('tired');
+      this.speech('…ふえた気がする', 1.4);
+      await this.wait(1.1);
+    } else if (id === 'bus') {
+      const bus = this.makeBus();
+      const back = this.camTarget;
+      this.setCam(V(0.6, 2.7, 7.4), V(0.4, 1.7, -1.6), 1.6);
+      snd?.sfx('sfx_bus', { gain: 0.75 });
+      await this.moveTo(bus, V(0.8, 0, this.roadZ), 1.7, 'out');
+      c.setHead(0.15, -0.75, 0);
+      c.setFace('surprised');
+      c.emote('ex', { offset: [-0.6, 0.8, 0], size: 0.5 });
+      this.speech('あ、バス…', 1.0);
+      await this.wait(1.0);
+      c.setHead(0.3, -0.4, 0);
+      this.speech('ま、まって…これ解いてから…', 1.3);
+      await this.wait(1.1);
+      snd?.sfx('sfx_busgo', { gain: 0.7 });
+      await this.moveTo(bus, V(28, 0, this.roadZ), 1.9, 'in');
+      this.scene.remove(bus);
+      c.setFace('blank');
+      c.setHead(0.38, 0, 0);
+      c.emote('sweat', { offset: [-0.7, 0.3, 0.3], size: 0.35, rise: -0.3 });
+      this.speech('……行っちゃった', 1.4);
+      this.camTarget = back;
+      await this.wait(1.2);
+    } else if (id === 'passerby') {
+      const npc = new Character({ hoodie: '#7fb7ff', hoodieDark: '#5a92dd', pants: '#3b3b46', hair: '#1b1a1f', sole: '#4c7bd9' });
+      npc.setFace('neutral');
+      npc.root.position.set(-6.5, 0, 1.1);
+      npc.root.rotation.y = Math.PI / 2;
+      this.scene.add(npc.root);
+      this.extra.push(npc.root);
+      this.npc = npc;
+      npc.stomp = 0.7;
+      this.setCam(V(-0.45, 2.25, 7.0), V(-0.55, 1.55, 0.2), 1.6);
+      await this.moveTo(npc.root, V(-1.75, 0, 1.15), 1.4, 'out');
+      npc.stomp = 0;
+      npc.root.rotation.y = 0.75;
+      c.setHead(0.3, -0.55, 0);
+      c.setFace('tired');
+      this.speech('あの…これ、解けます？', 1.4);
+      await this.wait(1.4);
+      npc.setFace('surprised');
+      npc.emote('q', { size: 0.45 });
+      this.speech('えっ…', 0.8, npc);
+      await this.wait(0.8);
+      npc.setFace('meh');
+      npc.setHead(0, 0.35, 0);
+      this.speech('……ムリっす。ワイヤレスなんで', 1.5, npc);
+      await this.wait(1.4);
+      npc.root.rotation.y = -Math.PI / 2;
+      npc.setHead(0, 0, 0);
+      npc.stomp = 0.7;
+      c.setHead(0.38, 0, 0);
+      this.speech('ですよね…', 1.0);
+      await this.moveTo(npc.root, V(-7.5, 0, 1.3), 1.1, 'in');
+      this.scene.remove(npc.root);
+      this.npc = null;
+    } else if (id === 'bite') {
+      c.setFace('furious');
+      if (h) { h.local = V(0, 1.12, 0.62); h.wobble = 1.4; }
+      c.setHands([0.24, 1.05, 0.6], [-0.24, 1.05, 0.6]);
+      this.speech('ガジガジガジ…', 1.5);
+      for (let k = 0; k < 6; k++) snd?.sfx('sfx_bite', { gain: 0.6, rate: 0.9 + Math.random() * 0.25, delay: k * 0.22 });
+      await this.wait(1.6);
+      if (h) h.local = V(0, 0.5, 0.66);
+      c.setFace('tired');
+      this.speech('……しょっぱい', 1.2);
+      await this.wait(1.1);
+    }
   }
 
   updateHeld(dt) {
     const h = this.held;
     if (h.attached) {
-      const w = this.char.spineToWorld(h.local);
+      h.cur.lerp(h.local, 1 - Math.exp(-dt * 8));
+      const w = this.char.spineToWorld(h.cur);
       h.group.position.copy(w);
       this.char.spine.updateWorldMatrix(true, false);
       h.group.quaternion.setFromRotationMatrix(this.char.spine.matrixWorld);
@@ -414,7 +764,9 @@ export class World {
     const e = ease(h.p);
     const P = h.proxy.p;
     for (let i = 0; i < P.length; i++) P[i] = lerp(h.ball[i], h.neat[i], e);
-    h.inner.rotation.set(Math.sin(this.time * 2.1) * h.wobble * 0.35, Math.sin(this.time * 1.4) * h.wobble * 0.6, Math.sin(this.time * 3.1) * h.wobble * 0.25);
+    if (h.spin > 0) { h.spin -= dt; h.spinA += dt * 13; }
+    h.inner.rotation.set(Math.sin(this.time * 2.1) * h.wobble * 0.35, Math.sin(this.time * 1.4) * h.wobble * 0.6 + h.spinA, Math.sin(this.time * 3.1) * h.wobble * 0.25);
+    if (h.keys) h.keys.rotation.set(Math.sin(this.time * 5.3) * 0.25 * (0.4 + h.wobble), 0, Math.sin(this.time * 4.1 + 1) * 0.35 * (0.4 + h.wobble));
     h.mesh.update();
   }
 
@@ -467,31 +819,61 @@ export class World {
     await this.wait(0.5);
 
     // 解いていく。時計は記録の時間まで進む（5 分をこえた記録は、そのぶん少し長く粘る）
+    // 記録が長いと、途中でハプニングが起きる（その間も時計は進む）
+    const events = plannedHappenings(T);
+    const evClock = events.reduce((sum, e) => sum + e.clock, 0);
+    const Tn = T - evClock;          // ハプニング以外で進む時計
     const realDur = 4.5 + 13.5 * (1 - Math.exp(-T / 110)) + Math.min(5, Math.max(0, T - GIVEUP) / 60);
-    const clockEnd = T;
     // 5 分をすこし越えただけなら、限界突破は出さずにそのまま投げ出す
     const stageClock = (clock) => (T - GIVEUP < 15 ? Math.min(clock, GIVEUP - 0.01) : clock);
+    // 結び目の種類・からまり方へのひとこと
+    const remarks = T >= 15 && res.analysis && res.techs ? remarksFor(res.analysis, res.techs) : [];
+    if (res.analysis?.ring >= 1) this.hangKeys();
     let r = 0, stage = null, emoteT = 0, pullT = 0, stompT = 0, steamT = 0;
-    let lastSecond = -1;
+    let done = 0, next = 0, ev = null;
+    const say = (rm) => {
+      this.speech(rm.text, 1.9);
+      if (rm.spin && this.held) { this.held.spin = 1.3; snd?.sfx('sfx_spin', { gain: 0.55 }); }
+      if (rm.keys) snd?.sfx('sfx_keys', { gain: 0.6 });
+    };
     await new Promise((resolve) => {
       this.tick = (dt) => {
+        let clock;
+        if (ev) {
+          // ハプニングの間：時計はゆっくり ev.clock 秒ぶん進む
+          ev.r += dt;
+          clock = ev.start + ev.h.clock * Math.min(1, ev.r / ev.h.real) * (ev.finished ? 1 : 0.97);
+          if (ev.finished) { done += ev.h.clock; clock = ev.start + ev.h.clock; ev = null; this.enterStage(stage, T, true); }
+          onClock?.(clock, stage, Math.min(1, r / realDur));
+          return;
+        }
         r += dt;
         const tau = Math.min(1, r / realDur);
-        const clock = clockEnd * tau;
+        clock = Tn * tau + done;
+        // ハプニングの時間になった
+        if (next < events.length && clock >= events[next].at) {
+          const h = events[next++];
+          ev = { h, r: 0, start: clock, finished: false };
+          this.happened.push(h.id);
+          this.happening(h.id).then(() => { ev.finished = true; });
+          onClock?.(clock, stage, tau);
+          return;
+        }
         const st = stageAt(stageClock(clock));
         if (st !== stage) { stage = st; this.enterStage(st, T); }
         onClock?.(clock, st, tau);
-        if (Math.floor(clock) !== lastSecond) lastSecond = Math.floor(clock);
         // ほどけ具合：最初は進まず、だんだん
         const p = giveUp ? 0.32 * Math.pow(tau, 0.8) : Math.pow(tau, 1.6) * 0.92;
         this.held.p = Math.max(this.held.p, p + Math.sin(r * 3) * 0.008);
+        // ひとこと（ほかのせりふと重ならないように）
+        if (remarks.length && this.time - this.lastSpeech > 2.3 && tau > 0.08 && tau < 0.9) say(remarks.shift());
         // 手をせわしなく動かす
         const lvl = LEVEL[st.id];
         const sp = 3 + lvl * 2.2 + (st.id === 'beyond' ? 3 : 0), amp = 0.05 + lvl * 0.02;
         const a = r * sp;
         c.setHands([0.33 + Math.sin(a) * amp, 0.48 + Math.cos(a * 1.3) * amp, 0.62 + Math.sin(a * 0.7) * amp],
           [-0.33 + Math.sin(a + 2) * amp, 0.48 + Math.cos(a * 1.1 + 1) * amp, 0.62 + Math.cos(a * 0.9) * amp]);
-        this.held.wobble = 0.3 + lvl * 0.25;
+        this.held.wobble += (0.3 + lvl * 0.25 - this.held.wobble) * Math.min(1, dt * 3);
         // 吹き出し・効果音
         emoteT -= dt; pullT -= dt; stompT -= dt; steamT -= dt;
         if (pullT <= 0) { pullT = Math.max(0.18, 0.75 - lvl * 0.1) * (0.7 + Math.random() * 0.6); snd?.sfx('sfx_pull', { gain: 0.25 + lvl * 0.04, rate: 0.9 + Math.random() * 0.3, pan: (Math.random() - 0.5) * 0.6 }); }
@@ -508,7 +890,7 @@ export class World {
           for (const s of [-1, 1]) c.emote('steam', { offset: [0.35 * s, 0.85, 0], size: 0.5, rise: 1.4, life: 0.9, drift: [0.4 * s, 0] });
           if (Math.random() < 0.4) snd?.sfx('sfx_steam', { gain: 0.35 });
         }
-        if (lvl >= 3 && stompT <= 0) { stompT = lvl >= 5 ? 0.35 : 0.7; snd?.sfx('sfx_stomp', { gain: 0.4 + lvl * 0.06, rate: 0.9 + Math.random() * 0.2 }); }
+        if (lvl >= 3 && stompT <= 0) { stompT = lvl >= 5 ? 0.35 : 0.7; snd?.sfx('sfx_stomp', { gain: 0.4 + lvl * 0.06, rate: 0.9 + Math.random() * 0.3 }); }
         if (tau >= 1) { this.tick = null; resolve(); }
       };
     });
@@ -517,7 +899,9 @@ export class World {
     else await this.solvedEnding(T);
   }
 
-  enterStage(st, T) {
+  /** quiet: ハプニングのあとで元に戻すだけ（せりふ・音・BGM は出さない） */
+  enterStage(st, T, quiet = false) {
+    if (!st) return;
     const c = this.char, snd = this.sound;
     const lvl = LEVEL[st.id];
     const beyond = st.id === 'beyond';
@@ -532,6 +916,11 @@ export class World {
     this.scene.background = lvl >= 5 ? this.skyRage : lvl >= 3 ? this.skyAngry : this.skyCalm;
     this.scene.fog.color.set(lvl >= 5 ? '#c8243a' : lvl >= 3 ? '#ff8a6a' : '#ffd2b5');
     this.hemi.intensity = lvl >= 5 ? 0.9 : 1.25;
+    // 近づく
+    const near = beyond ? 4.35 : [5.6, 5.4, 5.2, 5.0, 4.8, 4.6][lvl];
+    this.setCam(V(0.5 + lvl * 0.03, 2.45, near), V(0.4, 2.3, 0), 1.2);
+    if (beyond) { this.camShake = 0.07; this.scene.fog.color.set('#8a1028'); }
+    if (quiet) return;
     if (lvl > 0) this.speech(st.line, 1.8);
     const sfx = [null, 'sfx_huh', 'sfx_meh', 'sfx_angry', 'sfx_furious', 'sfx_rage'][lvl];
     if (sfx) snd?.sfx(sfx, { gain: 0.7 });
@@ -539,10 +928,7 @@ export class World {
     if (lvl === 3) snd?.playBgm('bgm_irritated', { gain: 0.6, fade: 0.6 });
     if (st.id === 'rage') snd?.playBgm('bgm_rage', { gain: 0.6, fade: 0.4 });
     if (lvl === 4 || beyond) snd?.sfx('sfx_heartbeat', { gain: beyond ? 0.8 : 0.6 });
-    if (beyond) { this.camShake = 0.07; this.scene.fog.color.set('#8a1028'); c.emote('fire', { offset: [0, 0.9, -0.2], size: 1.3, rise: 1, life: 1.2 }); }
-    // 近づく
-    const near = beyond ? 4.35 : [5.6, 5.4, 5.2, 5.0, 4.8, 4.6][lvl];
-    this.setCam(V(0.5 + lvl * 0.03, 2.45, near), V(0.4, 2.3, 0), 1.2);
+    if (beyond) c.emote('fire', { offset: [0, 0.9, -0.2], size: 1.3, rise: 1, life: 1.2 });
   }
 
   calmDown() {
@@ -623,13 +1009,8 @@ export class World {
     this.speech('……', 1.2);
     await this.wait(1.3);
     // スマホで買う
-    const phone = new THREE.Group();
-    const pb = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.38, 0.03), new THREE.MeshStandardMaterial({ color: '#30343c', roughness: 0.4 }));
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.33), new THREE.MeshStandardMaterial({ color: '#bfe3ff', emissive: '#6fb8ff', emissiveIntensity: 0.8 }));
-    scr.position.z = 0.016;
-    phone.add(pb, scr);
-    this.scene.add(phone);
-    this.extra.push(phone);
+    const phone = this.makePhone();
+    this.happened.push('wireless');
     c.setHands([0.12, 0.85, 0.55], [-0.12, 0.95, 0.6]);
     c.setHead(0.35, 0, 0);
     this.setCam(V(0.5, 2.15, 4.4), V(0.4, 1.8, 0), 1.6);
