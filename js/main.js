@@ -275,6 +275,7 @@ function fillEars() {
       if (earType !== e.id) {
         earType = e.id;
         store.set('earphone-type', earType);
+        world.setEarphone(earType);
         // カバンの中のケーブルを、えらんだイヤホンに入れかえる
         if (state === 'brief') { bag.reset({ type: earType }); bag.dropIn(); }
       }
@@ -782,6 +783,7 @@ function goTitle() {
 
 function idleWorld() {
   const c = world.char;
+  world.setEarphone(earType);   // タイトル・最初の場面のキャラも、えらんだイヤホンを着ける
   c.wornBuds.visible = true;
   c.wornCable.visible = true;
   c.setFace('listen');
