@@ -179,6 +179,28 @@ node tools/balance.mjs          # からませ方ごとの平均時間（ゲー�
 2. **Source** を「Deploy from a branch」、**Branch** を公開したいブランチ / `/(root)` にして Save
 3. 1〜2 分後に `https://<ユーザー名>.github.io/earphone/` で遊べます
 
+## PV（紹介動画）
+
+`pv/earphone-pv.mp4` が X に投稿するための紹介動画（1920×1080・30fps・H.264 / AAC）です。
+ゲームを本物の操作で動かして録画し、テロップと BGM・効果音をのせて作っています。作り直すとき：
+
+```sh
+python3 -m http.server 8123 &                              # ゲームを配信
+export PV_EAR=cloth                                        # 本編は布巻きイヤホン
+node tools/pv/capture.cjs dry - 1                          # 下見：乱数の種 1 で、どれだけからまるか（5分19秒）
+node tools/pv/capture.cjs main  pv-takes 1 "" 242          # 本編（種 1、挑戦状の相手は 4分02秒）
+node tools/pv/capture.cjs extra pv-takes                   # 自分で解く
+node tools/pv/capture.cjs ears  pv-takes                   # イヤホンの種類
+node tools/pv/capture.cjs title pv-takes                   # タイトル画面
+node tools/pv/edit.cjs pv-takes pv/earphone-pv.mp4         # 編集（カット・テロップ・音）
+```
+
+- 録画（`tools/pv/harness.cjs`）は、ページの中の時計（`performance.now`・`requestAnimationFrame`・タイマー・CSS アニメーション）を止めて、
+  1/30 秒ずつ進めてはスクリーンショットを撮ります。描画が遅い環境でも、なめらかな動画になります。
+  乱数も固定するので、同じ種なら毎回同じからまりになります（下見と本番が一致する）。
+- 音は録画中には鳴らさず、「いつ・どの効果音を」鳴らしたかを記録して、編集のときに `audio/*.mp3` から混ぜます。
+- カット割り・テロップは `tools/pv/storyboard.cjs`、テロップの見た目は `tools/pv/telops.html` です。
+
 ## 構成
 
 | ファイル | 内容 |

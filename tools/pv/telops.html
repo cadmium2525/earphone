@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>PV テロップ</title>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #3a1d1d; --cream: #fff6e6; --mustard: #f4b63f; --coral: #ff7f8f; --navy: #2f4a8a; --red: #ff4d5e; --font: "M PLUS Rounded 1c", system-ui, sans-serif; }
+  html, body { margin: 0; width: 1920px; height: 1080px; background: transparent; overflow: hidden; font-family: var(--font); color: var(--ink); }
+  #root { position: absolute; inset: 0; }
+  .t { position: absolute; transform-origin: 50% 50%; white-space: nowrap; will-change: transform, opacity; }
+  /* 大きい文字（ふちどり） */
+  .big { font-weight: 800; font-size: 92px; line-height: 1.12; color: var(--cream); letter-spacing: .02em; text-align: center;
+         -webkit-text-stroke: 16px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 9px 0 var(--ink)); }
+  .big em { font-style: normal; color: var(--mustard); }
+  .big .red { color: var(--red); }
+  .big small { display: block; font-size: .5em; -webkit-text-stroke-width: 11px; }
+  /* ふだ */
+  .tag { font-weight: 800; font-size: 56px; padding: 10px 38px 14px; background: var(--mustard); border: 6px solid var(--ink); border-radius: 999px; box-shadow: 0 8px 0 var(--ink); }
+  .tag.cream { background: var(--cream); }
+  .tag.red { background: var(--red); color: #fff; }
+  .tag.navy { background: var(--navy); color: var(--cream); }
+  /* ハプニング */
+  .event { display: flex; align-items: center; gap: 18px; font-weight: 800; font-size: 54px; padding: 10px 34px 14px 14px; background: var(--cream); border: 6px solid var(--ink); border-radius: 26px; box-shadow: 0 8px 0 var(--ink); }
+  .event b { background: var(--red); color: #fff; font-size: 36px; padding: 6px 18px 8px; border-radius: 14px; border: 4px solid var(--ink); }
+  /* 早送り */
+  .speed { font-weight: 800; font-size: 40px; padding: 6px 22px 9px; background: rgba(58,29,29,.82); color: var(--cream); border-radius: 16px; letter-spacing: .04em; }
+  /* 全面のカード */
+  .card { inset: 0; display: grid; place-items: center; background: linear-gradient(160deg, #ffcf6e, #ff8f7a 60%, #ff7f8f); }
+  .logo { font-weight: 800; font-size: 170px; line-height: 1.02; letter-spacing: .02em; color: var(--cream); text-align: center;
+          -webkit-text-stroke: 26px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 14px 0 var(--ink)); }
+  .logo small { display: block; font-size: 54px; margin-top: 28px; -webkit-text-stroke-width: 12px; color: var(--cream); }
+  .cable { position: absolute; left: 0; right: 0; bottom: 120px; height: 220px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  // items: { id, in, out, cls, html, x, y, anchor, rot, anim }
+  let items = [];
+  const root = document.getElementById('root');
+  const els = new Map();
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const backOut = (x) => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+  window.setItems = (list) => {
+    items = list;
+    root.innerHTML = '';
+    els.clear();
+    for (const it of items) {
+      const el = document.createElement('div');
+      el.className = `t ${it.cls}`;
+      el.innerHTML = it.html || '';
+      el.style.display = 'none';
+      root.appendChild(el);
+      els.set(it.id, el);
+    }
+  };
+  // 時刻 t（秒）のテロップの様子。アニメーション中なら true を返す
+  window.render = (t) => {
+    let moving = false;
+    const active = [];
+    for (const it of items) {
+      const el = els.get(it.id);
+      if (t < it.in || t >= it.out) { el.style.display = 'none'; continue; }
+      active.push(it.id);
+      el.style.display = '';
+      const u = t - it.in, v = it.out - t;
+      const IN = it.anim === 'none' ? 0 : (it.inDur ?? 0.3), OUT = it.anim === 'none' ? 0 : (it.outDur ?? 0.16);
+      let s = 1, o = 1, dy = 0, rot = it.rot || 0;
+      if (u < IN) {
+        const k = u / IN;
+        moving = true;
+        if (it.anim === 'slide') { dy = (1 - backOut(k)) * 60; o = clamp(k * 3, 0, 1); }
+        else if (it.anim === 'fade') { o = k; }
+        else { s = 0.35 + 0.65 * backOut(k); o = clamp(k * 4, 0, 1); }
+      }
+      if (v < OUT) { const k = v / OUT; o *= k; s *= 0.92 + 0.08 * k; dy -= (1 - k) * 14; moving = true; }
+      if (it.wobble) { rot += Math.sin(u * it.wobble * 6.283) * 2.2; moving = true; }
+      const ax = it.anchor ? it.anchor[0] : 0.5, ay = it.anchor ? it.anchor[1] : 0.5;
+      if (it.cls.includes('card')) { el.style.opacity = o; continue; }
+      el.style.left = `${it.x}px`; el.style.top = `${it.y}px`;
+      el.style.opacity = o;
+      el.style.transform = `translate(${-ax * 100}%, ${-ay * 100}%) translateY(${dy}px) rotate(${rot}deg) scale(${s})`;
+    }
+    return { moving, key: active.join('|') };
+  };
+</script>
+</body>
+</html>
